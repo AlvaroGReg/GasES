@@ -1,9 +1,16 @@
 import {
-  BadRequestException, Body, Controller, Header, HttpCode, Injectable, Module,
-  OnModuleDestroy, OnModuleInit, Post, ServiceUnavailableException,
+  BadRequestException, Body, CallHandler, Controller, ExecutionContext, Get, Header, HttpCode, Injectable, Module,
+  NestInterceptor, OnModuleDestroy, OnModuleInit, Post, ServiceUnavailableException, UseInterceptors, Req, Res, HttpException, Inject, Optional,
 } from '@nestjs/common';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { Pool } from 'pg';
+import { getEligibleProvinces } from './subscriptions/eligible-provinces';
+import { validateNewSubscription } from './subscriptions/subscription-input';
+import { migrateSubscriptions } from './subscriptions/migration';
+import { CancellationUnavailableError, preparePendingForMail, SubscriptionConfigurationRepository } from './subscriptions/configuration-repository';
+import { checkCreationLimit, checkEndpointLimit, creationRateLimitSchema, endpointRateLimitSchema } from './subscriptions/rate-limit';
+import { ConfirmationMail, hashSubscriptionToken, migrateConfirmationAttempts, PostgresConfirmationReservation } from './subscriptions/confirmation-mail';
+import { createIonosSmtpAdapter, readIonosSmtpConfig } from './smtp/ionos-smtp';
 
 // Kept separate from the ingestion schema so the API owns subscription storage.
 export const SUBSCRIPTIONS_SCHEMA = `
@@ -62,29 +69,100 @@ function tokenHash(token: string): string {
 @Injectable()
 export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
   private readonly pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  // Explicitly injected in tests; production delivery remains disabled until
+  // SMTP and the remaining dispatch safeguards have been verified.
+  constructor(@Optional() @Inject('CONFIRMATION_MAIL') private confirmationMail?: ConfirmationMail) {}
 
   async onModuleInit(): Promise<void> {
     if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL must be set for the API.');
     await this.pool.query(SUBSCRIPTIONS_SCHEMA);
+    await migrateSubscriptions(this.pool);
+    await this.pool.query(creationRateLimitSchema);
+    await this.pool.query(endpointRateLimitSchema);
+    await migrateConfirmationAttempts(this.pool);
+    if (!this.confirmationMail && process.env.SUBSCRIPTION_CONFIRMATION_ENABLED === 'true') {
+      const smtp = createIonosSmtpAdapter(readIonosSmtpConfig(process.env));
+      if (!process.env.WEB_ORIGIN) throw new Error('WEB_ORIGIN is required for confirmation links.');
+      this.confirmationMail = new ConfirmationMail(
+        new PostgresConfirmationReservation(this.pool, preparePendingForMail),
+        { async send(message) { return (await smtp.send(message)).status; } },
+        process.env.WEB_ORIGIN,
+      );
+    }
   }
 
   async onModuleDestroy(): Promise<void> {
     await this.pool.end();
   }
 
-  async create(body: unknown): Promise<{ cancellationToken: string }> {
-    // Explicit opt-in only after operational prerequisites have been verified.
-    if (process.env.SUBSCRIPTIONS_ENABLED !== 'true') {
-      throw new ServiceUnavailableException('Subscriptions are not enabled.');
+  async eligibleProvinces() {
+    try {
+      return await getEligibleProvinces(this.pool);
+    } catch {
+      throw new ServiceUnavailableException('Provincial eligibility is unavailable.');
     }
-    const { email, provinceId, targetPrice } = validateSubscription(body);
-    const cancellationToken = randomBytes(32).toString('base64url');
-    await this.pool.query(
-      `INSERT INTO subscriptions (email, province_id, target_price, cancellation_token_hash)
-       VALUES ($1, $2, $3, $4)`,
-      [email, provinceId, targetPrice, tokenHash(cancellationToken)],
-    );
-    return { cancellationToken };
+  }
+
+  // Internal seam for a future confirmation-mail orchestration. Never activates
+  // a configuration; the HTTP endpoint remains closed until that exists.
+  async preparePending(body: unknown): Promise<void> {
+    const result = validateNewSubscription(body);
+    if (!result.valid) throw new BadRequestException({ message: 'Invalid subscription.', errors: result.errors });
+    if (result.value.provincial) {
+      const { provinces } = await this.eligibleProvinces();
+      if (!provinces.some((province) => province.provinceId === result.value.provincial?.provinceId)) {
+        throw new BadRequestException({ message: 'Invalid subscription.', errors: { 'provincial.provinceId': 'Province is not eligible.' } });
+      }
+    }
+    await new SubscriptionConfigurationRepository(this.pool).replacePending(result.value);
+  }
+
+  async create(body: unknown, ip = '127.0.0.1'): Promise<{ message: string }> {
+    const result = validateNewSubscription(body);
+    if (!result.valid) throw new BadRequestException({ message: 'Invalid subscription.', errors: result.errors });
+    if (result.value.provincial) {
+      const { provinces } = await this.eligibleProvinces();
+      if (!provinces.some((province) => province.provinceId === result.value.provincial?.provinceId)) {
+        throw new BadRequestException({ message: 'Invalid subscription.', errors: { 'provincial.provinceId': 'Province is not eligible.' } });
+      }
+    }
+    if (!this.confirmationMail) throw new ServiceUnavailableException('Subscription confirmation is not available.');
+    try {
+      const limit = await checkCreationLimit(this.pool, ip, result.value.email);
+      if (limit.kind === 'ip-limited') throw new LimitExceeded(limit.retryAfterSeconds);
+      if (limit.kind === 'allowed') await this.confirmationMail.submit(result.value);
+    } catch (error) {
+      if (error instanceof LimitExceeded) throw error;
+      throw new ServiceUnavailableException('Subscription service unavailable.');
+    }
+    return { message: 'If eligible, further instructions will be sent.' };
+  }
+
+  async tokenLimit(endpoint: 'confirm' | 'cancel', ip: string): Promise<void> {
+    try {
+      const limit = await checkEndpointLimit(this.pool, endpoint, ip);
+      if (limit.kind === 'ip-limited') throw new LimitExceeded(limit.retryAfterSeconds);
+    } catch (error) {
+      if (error instanceof LimitExceeded) throw error;
+      throw new ServiceUnavailableException('Subscription service unavailable.');
+    }
+  }
+
+  async confirm(body: unknown): Promise<void> {
+    const token = validateToken(body);
+    let confirmed: boolean;
+    try { confirmed = await new SubscriptionConfigurationRepository(this.pool).confirm(hashSubscriptionToken(token)); }
+    catch { throw new ServiceUnavailableException('Subscription service unavailable.'); }
+    if (!confirmed) throw new BadRequestException('Invalid confirmation request.');
+  }
+
+  async cancelToken(body: unknown): Promise<void> {
+    const token = validateToken(body);
+    try { await new SubscriptionConfigurationRepository(this.pool).cancel(hashSubscriptionToken(token)); }
+    catch (error) {
+      if (error instanceof CancellationUnavailableError) throw new ServiceUnavailableException('Cancellation temporarily unavailable; please retry.');
+      throw new ServiceUnavailableException('Subscription service unavailable.');
+    }
   }
 
   async cancel(body: unknown): Promise<void> {
@@ -128,22 +206,82 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
+@Injectable()
+class SubscriptionNoStoreInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler) {
+    const response = context.switchToHttp().getResponse<{ setHeader(name: string, value: string): void }>();
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    return next.handle();
+  }
+}
+
+class LimitExceeded extends HttpException {
+  constructor(readonly retryAfter: number) { super('Too many requests.', 429); }
+}
+
+function validateToken(body: unknown): string {
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+    Object.keys(body).length !== 1 || typeof (body as { token?: unknown }).token !== 'string' ||
+    !/^[A-Za-z0-9_-]{43}$/.test((body as { token: string }).token)) {
+    throw new BadRequestException('Invalid token request.');
+  }
+  return (body as { token: string }).token;
+}
+
+type RequestInfo = { ip?: string; secure?: boolean; hostname?: string };
+type ResponseInfo = { setHeader(name: string, value: string): void };
+
+function clientIp(request: RequestInfo): string {
+  if (!request.ip) throw new ServiceUnavailableException('Subscription service unavailable.');
+  const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.ip) &&
+    ['localhost', '127.0.0.1', '::1', '[::1]'].includes(request.hostname ?? '');
+  if (!request.secure && !(process.env.NODE_ENV !== 'production' && local)) {
+    throw new ServiceUnavailableException('HTTPS is required.');
+  }
+  return request.ip;
+}
+
+async function withLimitHeader<T>(response: ResponseInfo, work: () => Promise<T>): Promise<T> {
+  try { return await work(); }
+  catch (error) {
+    if (error instanceof LimitExceeded) response.setHeader('Retry-After', String(error.retryAfter));
+    throw error;
+  }
+}
+
 @Controller('subscriptions')
+@UseInterceptors(SubscriptionNoStoreInterceptor)
 export class SubscriptionsController {
   constructor(private readonly subscriptions: SubscriptionsService) {}
 
-  @Post()
+  @Get('eligible-provinces')
   @Header('Cache-Control', 'no-store')
-  create(@Body() body: unknown) {
-    return this.subscriptions.create(body);
+  eligibleProvinces() {
+    return this.subscriptions.eligibleProvinces();
+  }
+
+  @Post()
+  @HttpCode(202)
+  @Header('Cache-Control', 'no-store')
+  create(@Body() body: unknown, @Req() req: RequestInfo, @Res({ passthrough: true }) res: ResponseInfo) {
+    return withLimitHeader(res, () => this.subscriptions.create(body, clientIp(req)));
+  }
+
+  @Post('confirm')
+  @HttpCode(204)
+  async confirm(@Body() body: unknown, @Req() req: RequestInfo, @Res({ passthrough: true }) res: ResponseInfo) {
+    await withLimitHeader(res, () => this.subscriptions.tokenLimit('confirm', clientIp(req)));
+    await this.subscriptions.confirm(body);
   }
 
   // A body, rather than a URL, keeps the bearer token out of access logs.
   @Post('cancel')
   @HttpCode(204)
   @Header('Cache-Control', 'no-store')
-  cancel(@Body() body: unknown) {
-    return this.subscriptions.cancel(body);
+  async cancel(@Body() body: unknown, @Req() req: RequestInfo, @Res({ passthrough: true }) res: ResponseInfo) {
+    await withLimitHeader(res, () => this.subscriptions.tokenLimit('cancel', clientIp(req)));
+    await this.subscriptions.cancelToken(body);
   }
 }
 

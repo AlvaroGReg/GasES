@@ -5,9 +5,12 @@ import { InformationPage } from './pages/InformationPage';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { AgregFloatingLink } from './components/AgregFloatingLink';
+import { TokenPage, readTokenRoute, type TokenRoute } from './pages/TokenPage';
 import type { Page, Theme } from './types/app';
 
 const THEME_STORAGE_KEY = 'gases-theme';
+// Read and scrub once, before React can replay state initializers in StrictMode.
+const initialTokenRoute = readTokenRoute();
 
 function getStoredTheme(): Theme | null {
   try {
@@ -29,6 +32,7 @@ function getCurrentPage(): Page {
 
 export function App() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [tokenRoute, setTokenRoute] = useState<TokenRoute | null>(initialTokenRoute);
   const [page, setPage] = useState<Page>(getCurrentPage);
 
   useEffect(() => {
@@ -47,7 +51,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const syncPage = () => setPage(getCurrentPage());
+    const syncPage = () => {
+      setTokenRoute(readTokenRoute());
+      setPage(getCurrentPage());
+    };
     window.addEventListener('hashchange', syncPage);
     return () => window.removeEventListener('hashchange', syncPage);
   }, []);
@@ -66,6 +73,10 @@ export function App() {
       // Keep theme switching available for the current session if storage is unavailable.
     }
     setTheme(nextTheme);
+  }
+
+  if (tokenRoute) {
+    return <div className="page-shell"><main><TokenPage key={`${tokenRoute.action}:${tokenRoute.token}`} route={tokenRoute} /></main></div>;
   }
 
     return (

@@ -130,7 +130,10 @@ test('concurrent dispatch and cancellation are serialized while SMTP is in fligh
     await originalPool.end();
     @Module({
       controllers: [SubscriptionsController],
-      providers: [{ provide: SubscriptionsService, useValue: { cancel: service.cancel.bind(service) } }],
+      providers: [{ provide: SubscriptionsService, useValue: {
+        tokenLimit: async () => undefined,
+        cancelToken: (body: { token: string }) => service.cancel({ cancellationToken: body.token }),
+      } }],
     })
     class TestModule {}
     app = await NestFactory.create(TestModule, { logger: false });
@@ -138,7 +141,7 @@ test('concurrent dispatch and cancellation are serialized while SMTP is in fligh
     const address = await app.getUrl();
     const cancel = () => fetch(`${address}/subscriptions/cancel`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ cancellationToken: token }),
+      body: JSON.stringify({ token }),
     });
 
     const now = new Date();

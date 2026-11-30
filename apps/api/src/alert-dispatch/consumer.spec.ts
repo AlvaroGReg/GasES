@@ -8,13 +8,13 @@ test('dispatch is disabled by default and only exact true enables it', () => {
   assert.deepEqual(dispatchConfiguration({ SOURCE_TIME_ZONE: 'invalid' }), { enabled: false });
 });
 
-test('enabled dispatch requires an explicitly verified valid source time zone', () => {
+test('legacy dispatch cannot be enabled even with a verified time zone', () => {
   assert.throws(() => dispatchConfiguration({ ALERT_DISPATCH_ENABLED: 'true', SOURCE_TIME_ZONE: 'Europe/Madrid' }));
   assert.throws(() => dispatchConfiguration({ ALERT_DISPATCH_ENABLED: 'true', SOURCE_TIME_ZONE_VERIFIED: 'true', SOURCE_TIME_ZONE: 'invalid' }));
   assert.throws(() => dispatchConfiguration({ ALERT_DISPATCH_ENABLED: 'true', SOURCE_TIME_ZONE_VERIFIED: 'true', SOURCE_TIME_ZONE: '+01:00' }));
-  assert.deepEqual(dispatchConfiguration({
+  assert.throws(() => dispatchConfiguration({
     ALERT_DISPATCH_ENABLED: 'true', SOURCE_TIME_ZONE_VERIFIED: 'true', SOURCE_TIME_ZONE: 'Europe/Madrid',
-  }), { enabled: true, timeZone: 'Europe/Madrid' });
+  }));
 });
 
 test('bootstrap and shutdown do not start a consumer when disabled', async () => {

@@ -152,7 +152,7 @@ Keep the Geoportal adapter separate from calculations and alert logic. In partic
 ## Deployment
 
 - Railway will initially host only the development environment, with separate web, API, worker, and PostgreSQL services. See the README for their deployment configuration.
-- Use Railway's native daily PostgreSQL volume backups before storing real subscriptions. Railway documents six days of retention. Verify backup creation and restoration; the scheduled backup time has not been established. After a restore, keep alert dispatch stopped until notification history has been reviewed to avoid duplicate sends.
+- A future backup system is planned: a Railway cron will run daily PostgreSQL `pg_dump` exports to encrypted external storage. The storage provider, retention, monitoring, schedule, and restore verification remain to be decided. Implement it after the functionality is in place; it is not a prerequisite for development or subscriptions. A daily dump cannot recover changes made after the latest successful backup.
 - Railway cron starts the worker; the worker does not need a public domain to perform its job. After eligible ingestion the worker explicitly signals the backend to dispatch alerts; evaluation and sending remain backend responsibilities and do not depend on an open browser session.
 
 ## Pending decisions
@@ -160,5 +160,6 @@ Keep the Geoportal adapter separate from calculations and alert logic. In partic
 - IONOS SMTP: store credentials as Railway secrets and test TLS connectivity and delivery from the deployed environment before enabling user subscriptions.
 - Verify the backend outbox consumer and its recovery and concurrency coordination, including cancellation races and duplicate prevention.
 - Configure and authenticate the project-scoped IONOS Hosting MCP by providing `IONOS_HOSTING_MCP_TOKEN` through the local agent environment. The project config is present; the token is not. Use the MCP to inspect DNS before any changes.
+- Decide the external backup provider, retention, monitoring, schedule, and restore verification before implementing the planned backup system.
 - Implement and verify the subscription API contract, shared abuse protection, and no-same-message-retry policy described in the Subscriptions SDD.
 - PostgreSQL access technology and frontend tooling beyond React/Vite and `d3-geo` for the provincial map.

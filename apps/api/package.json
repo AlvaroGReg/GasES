@@ -6,7 +6,7 @@
     "build": "nest build",
     "start": "nest start",
     "start:dev": "nest start --watch",
-    "test": "nest build && node --test dist/subscriptions.spec.js dist/smtp/ionos-smtp.spec.js dist/alert-dispatch/core.spec.js dist/alert-dispatch/consumer.spec.js dist/alert-dispatch/data.spec.js dist/alert-dispatch/ionos-notification.spec.js dist/alert-dispatch/price-references.spec.js dist/alert-dispatch/price-references.integration.spec.js dist/alert-dispatch/dispatcher.integration.spec.js",
+    "test": "nest build && node --test --test-concurrency=1 dist/subscriptions.spec.js dist/subscriptions/*.spec.js dist/smtp/ionos-smtp.spec.js dist/alert-dispatch/core.spec.js dist/alert-dispatch/consumer.spec.js dist/alert-dispatch/data.spec.js dist/alert-dispatch/ionos-notification.spec.js dist/alert-dispatch/price-references.spec.js dist/alert-dispatch/price-references.integration.spec.js dist/alert-dispatch/dispatcher.integration.spec.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

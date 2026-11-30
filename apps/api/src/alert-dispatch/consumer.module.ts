@@ -27,16 +27,7 @@ export const DISPATCH_ATTEMPTS_SCHEMA = `
 
 export function dispatchConfiguration(env: NodeJS.ProcessEnv): { enabled: false } | { enabled: true; timeZone: string } {
   if (env.ALERT_DISPATCH_ENABLED !== 'true') return { enabled: false };
-  const timeZone = env.SOURCE_TIME_ZONE?.trim();
-  if (env.SOURCE_TIME_ZONE_VERIFIED !== 'true' || !timeZone || /^[+-]/.test(timeZone)) {
-    throw new Error('Dispatch requires an explicitly verified SOURCE_TIME_ZONE.');
-  }
-  try {
-    new Intl.DateTimeFormat('en', { timeZone });
-  } catch {
-    throw new Error('SOURCE_TIME_ZONE must be a valid IANA time zone.');
-  }
-  return { enabled: true, timeZone };
+  throw new Error('Legacy alert dispatch is incompatible with the subscription design and cannot be enabled.');
 }
 
 @Injectable()

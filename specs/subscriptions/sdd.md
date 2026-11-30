@@ -58,7 +58,7 @@ Do not automatically retry the same confirmation, threshold, or summary message,
 
 Use durable, unique identities for a threshold event per configuration and a summary period per configuration and scope. Coordinate reservation, cancellation, and concurrent senders, recording the exact outcome so a process restart does not resend an accepted or unresolved message. A retry after definite rejection would be a future policy change, not an implicit scheduler recovery.
 
-Retain resolved notification-attempt details for **90 days** after resolution, then delete them, including stored recipient and message content. Never automatically delete unresolved `reserved` or uncertain attempts; keep them until reviewed, then apply the same 90-day period from resolution. Pruning must preserve the minimal durable scheduling and deduplication state needed to avoid replaying old events or summary periods; expired events must not become eligible again. This policy does not change the indefinite retention of inactive subscription records. Database backups can retain deleted details until those backups expire under the separately documented backup policy.
+Retain resolved notification-attempt details for **90 days** after resolution, then delete them, including stored recipient and message content. Never automatically delete unresolved `reserved` or uncertain attempts; keep them until reviewed, then apply the same 90-day period from resolution. Pruning must preserve the minimal durable scheduling and deduplication state needed to avoid replaying old events or summary periods; expired events must not become eligible again. This policy does not change the indefinite retention of inactive subscription records. Future database backups may retain deleted details until those backups expire; backup retention remains undecided.
 
 ## Email content
 
@@ -70,7 +70,7 @@ The header action and Home callout lead to a dedicated subscription page. The fo
 
 The backend owns eligibility validation, active-email uniqueness, confirmation and cancellation, reference evaluation, periodic scheduling, dispatch, and persistent notification state. It must enforce the rules even when a client bypasses the form. Coordinate cancellation and sending to avoid dispatching a configuration after cancellation is confirmed. Provincial eligibility uses calendar dates without a source time zone; the 48-hour dispatch check uses the creation time of our ingestion signal.
 
-Keep the existing safety requirements: durable ingestion signals, duplicate prevention and concurrency coordination, SMTP outcome recording, no automatic retry when acceptance is uncertain, verified backup and restore, and verified SMTP delivery before real subscriptions are enabled. See [Technical Architecture](../../tech.md).
+Keep the existing safety requirements: durable ingestion signals, duplicate prevention and concurrency coordination, SMTP outcome recording, no automatic retry when acceptance is uncertain, and verified SMTP delivery before real subscriptions are enabled. See [Technical Architecture](../../tech.md).
 
 ### Target API contract
 

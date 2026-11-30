@@ -2,7 +2,9 @@ import 'reflect-metadata';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { SubscriptionsService, validateSubscription } from './subscriptions';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { SubscriptionsController, SubscriptionsService, validateSubscription } from './subscriptions';
 
 test('validates and normalizes subscription data without rounding the target', () => {
   assert.deepEqual(validateSubscription({
@@ -17,6 +19,44 @@ test('validates and normalizes subscription data without rounding the target', (
     { email: 'a@example.com', provinceId: '28', targetPrice: 1 },
     { email: 'a@example.com', provinceId: '28', targetPrice: '1', active: true },
   ]) assert.throws(() => validateSubscription(input));
+});
+
+test('HTTP eligibility is no-store and creation stays unavailable without exposing tokens', async () => {
+  let unavailable = false;
+  const service = new SubscriptionsService();
+  const pool = (service as unknown as { pool: { query: () => Promise<unknown> } }).pool;
+  pool.query = async () => {
+    if (unavailable) throw new Error('database failure');
+    return { rows: [{ provinceId: '01', province: 'Example', sourceDate: new Date().toISOString().slice(0, 10), observationCount: 2 }] };
+  };
+  @Module({ controllers: [SubscriptionsController], providers: [{ provide: SubscriptionsService, useValue: {
+    eligibleProvinces: service.eligibleProvinces.bind(service),
+    create: service.create.bind(service),
+  } }] })
+  class TestModule {}
+  const app = await NestFactory.create(TestModule, { logger: false });
+  try {
+    await app.listen(0, '127.0.0.1');
+    const url = await app.getUrl();
+    const get = await fetch(`${url}/subscriptions/eligible-provinces`);
+    assert.equal(get.status, 200);
+    assert.equal(get.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await get.json(), { provinces: [{ provinceId: '01', province: 'Example', sourceDate: new Date().toISOString().slice(0, 10), observationCount: 2 }] });
+    const post = await fetch(`${url}/subscriptions`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'test@example.com', national: { mode: 'periodic', frequency: 'daily' }, provincial: null }),
+    });
+    assert.equal(post.status, 503);
+    assert.equal(post.headers.get('cache-control'), 'no-store');
+    assert.doesNotMatch(await post.text(), /token|test@example/);
+    unavailable = true;
+    const failed = await fetch(`${url}/subscriptions/eligible-provinces`);
+    assert.equal(failed.status, 503);
+    assert.equal(failed.headers.get('cache-control'), 'no-store');
+  } finally {
+    await app.close();
+    await service.onModuleDestroy();
+  }
 });
 
 test('creation is gated and cancellation uses a hashed bearer token', async () => {
@@ -43,12 +83,12 @@ test('creation is gated and cancellation uses a hashed bearer token', async () =
     await assert.rejects(service.create({}));
     assert.equal(calls.length, 0);
     process.env.SUBSCRIPTIONS_ENABLED = 'true';
-    const { cancellationToken } = await service.create({
-      email: 'A@example.com', provinceId: '1', targetPrice: '1.2345',
-    });
-    assert.match(cancellationToken, /^[A-Za-z0-9_-]{43}$/);
+    await assert.rejects(service.create({
+      email: 'A@example.com', national: { mode: 'threshold', targetPrice: '1.2345' }, provincial: null,
+    }), /not available/);
+    assert.equal(calls.length, 0);
+    const cancellationToken = 'a'.repeat(43);
     const hash = createHash('sha256').update(cancellationToken).digest('hex');
-    assert.deepEqual(calls[0].values, ['a@example.com', '1', '1.2345', hash]);
     await service.cancel({ cancellationToken });
     await service.cancel({ cancellationToken });
     const updates = calls.filter((call) => call.sql.includes('UPDATE subscriptions'));

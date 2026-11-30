@@ -83,10 +83,11 @@ Reference variables use the exact Railway service name, which is case-sensitive.
 
 The worker configuration schedules one run daily at 23:24 UTC and disables automatic restarts; failed runs require investigation. The API initializes the schema and imports missing historical dates in the background. Check the API's `/health`, the web page and its price requests, and the worker logs after its scheduled execution. An empty database can take time to populate.
 
-Before storing real subscriptions, configure Railway's native daily PostgreSQL
-volume backups, verify backup creation and restoration, and account for the
-documented six-day retention. No backup time has been selected. After a restore,
-keep dispatch stopped until notification history has been reviewed.
+A future backup system is planned using daily PostgreSQL `pg_dump` exports from a
+Railway cron to encrypted external storage. It will be implemented after the
+functionality is in place and does not block development or subscriptions. The storage provider, retention, monitoring, schedule, and
+restore verification remain to be decided. A daily dump cannot recover changes
+made after the latest successful backup.
 
 For a future controlled SMTP test, the API service will require `SMTP_USERNAME`,
 `SMTP_PASSWORD`, and `SMTP_FROM` as Railway secrets; the username and sender
@@ -103,8 +104,7 @@ checks pending database events on startup and every minute. Events older than
 48 hours or dated in the future are expired without dispatch. A `reserved` or
 `uncertain` attempt must be investigated manually and is never automatically
 resent; a reservation also temporarily blocks cancellation until it is resolved.
-An SMTP acceptance is not proof of final delivery. Database restore requires
-dispatch to remain disabled while notification history is reviewed.
+An SMTP acceptance is not proof of final delivery.
 Definite SMTP rejections and deferrals are recorded as failures, not successes.
 They are not retried for the same ingestion event; a later eligible event may
 trigger another attempt. No application-level sending quota or batching is set.

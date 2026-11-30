@@ -33,8 +33,8 @@ Event rows are idempotent by snapshot ID. The worker must not send mail.
 Construct `AlertDispatcher` with `PostgresDispatchStore`, `DispatchData` and
 `MailTransport`. Its default configuration disables dispatch. Explicitly set
 `enabled: true` and `verifiedSourceTimeZone` only after the Geoportal source
-timezone has been independently verified and SMTP delivery and backups have
-been tested. No source timezone is currently established. Invalid IANA zone
+timezone has been independently verified and SMTP delivery has been tested.
+No source timezone is currently established. Invalid IANA zone
 configuration fails closed. `validatedSourceInstant` must parse the original
 source timestamp in that verified zone, reject ambiguous/nonexistent local
 times, historical imports, unsuccessful responses and snapshots without valid
@@ -64,8 +64,6 @@ process death may have happened after SMTP accepted it. Both `reserved` and
 `uncertain` block the address until a human investigates and resolves the
 record. Rejected attempts are not retried for the same event; future events
 may try again. Persisted messages include subscription and price details.
-After restoring a database backup, keep dispatch disabled until notification
-history is reviewed; the restored state may omit actual deliveries.
 
 The real SMTP connection and delivery have not been tested. Recovery, locking,
 and cancellation must be verified under real concurrency before activation.
