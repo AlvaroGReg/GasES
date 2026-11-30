@@ -1,21 +1,18 @@
 import { strict as assert } from 'node:assert';
-import { createHash, randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { Pool } from 'pg';
 import { ensureDatabaseSchema } from '@gases/database';
-import { INestApplication, Module } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
-import { SUBSCRIPTIONS_SCHEMA, SubscriptionsController, SubscriptionsService } from '../subscriptions';
+import { migrateSubscriptions } from '../subscriptions/migration';
+import { migrateConfirmationAttempts } from '../subscriptions/confirmation-mail';
+import { CancellationUnavailableError, SubscriptionConfigurationRepository } from '../subscriptions/configuration-repository';
+import { DISPATCH_ATTEMPTS_SCHEMA } from './consumer.module';
 import { NotificationMessage } from './contracts';
-import { AlertDispatcher } from './core';
-import { PostgresDispatchData } from './data';
 import { PostgresDispatchStore } from './store';
+import { PostgresDispatchData } from './data';
+import { AlertDispatcher } from './core';
 
-// Optional: TEST_DATABASE_URL must point to a disposable test database.
-// Every pool connection uses a randomly named schema, including the lock session.
-test('real PostgreSQL dispatch groups, enforces cooldown and preserves uncertain attempts', {
+test('durable reservations respect confirmation, cancellation and unresolved delivery', {
   skip: !process.env.TEST_DATABASE_URL,
 }, async () => {
   const schema = `dispatch_test_${randomBytes(12).toString('hex')}`;
@@ -25,75 +22,62 @@ test('real PostgreSQL dispatch groups, enforces cooldown and preserves uncertain
     await admin.query(`CREATE SCHEMA "${schema}"`);
     pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL, options: `-c search_path=${schema}` });
     await ensureDatabaseSchema(pool);
-    await pool.query(SUBSCRIPTIONS_SCHEMA);
-    const migration = await readFile(join(process.cwd(), 'src/alert-dispatch/schema.sql'), 'utf8');
-    await pool.query(migration.slice(migration.indexOf('CREATE TABLE alert_dispatch_attempts')));
-
-    const token = 'a'.repeat(43);
-    const hash = createHash('sha256').update(token).digest('hex');
-    await pool.query(`INSERT INTO subscriptions (email, province_id, target_price, cancellation_token_hash)
-      VALUES ('GROUP@example.com', '01', 2, 'one'), ('group@example.com', '02', 2, 'two'),
-             ('uncertain@example.com', '01', 2, 'three'),
-             ('cancel@example.com', '01', 2, $1)`, [hash]);
-    const service = new SubscriptionsService();
-    // Inject the schema-scoped pool without changing production environment variables.
-    const servicePool = (service as unknown as { pool: Pool }).pool;
-    (service as unknown as { pool: Pool }).pool = pool;
-    await servicePool.end();
-    await service.cancel({ cancellationToken: token });
-
-    const now = new Date();
-    const source = new Date(now.getTime() - 60 * 60 * 1000);
-    // Avoid the historical-backfill midnight sentinel.
-    if (source.getUTCHours() === 0 && source.getUTCMinutes() === 0 && source.getUTCSeconds() === 0) {
-      source.setUTCSeconds(1);
+    await migrateSubscriptions(pool);
+    await migrateConfirmationAttempts(pool);
+    await pool.query(DISPATCH_ATTEMPTS_SCHEMA);
+    await pool.query(DISPATCH_ATTEMPTS_SCHEMA);
+    const config = await pool.query<{ id: string }>(`
+      INSERT INTO subscription_configurations (email, status, national, confirmed_at)
+      VALUES ('user@example.com', 'active', '{"mode":"periodic","frequency":"daily"}', '2026-01-02')
+      RETURNING id::text`);
+    const id = config.rows[0].id;
+    const token = 'a'.repeat(64);
+    await pool.query('INSERT INTO subscription_cancellation_tokens VALUES ($1, $2)', [id, token]);
+    async function event(retrieved: string, created: string): Promise<string> {
+      const snapshot = await pool!.query<{ id: string }>(`
+        INSERT INTO geoportal_snapshots (retrieved_at, source_date, source_url, payload)
+        VALUES ($1, '01/01/2026 12:00:00', 'test', '{}') RETURNING id::text`, [retrieved]);
+      await pool!.query('INSERT INTO alert_dispatch_events (snapshot_id, created_at) VALUES ($1, $2)', [snapshot.rows[0].id, created]);
+      return snapshot.rows[0].id;
     }
-    const sourceDate = `${String(source.getUTCDate()).padStart(2, '0')}/${String(source.getUTCMonth() + 1).padStart(2, '0')}/${source.getUTCFullYear()} ${String(source.getUTCHours()).padStart(2, '0')}:${String(source.getUTCMinutes()).padStart(2, '0')}:${String(source.getUTCSeconds()).padStart(2, '0')}`;
-    const url = 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
-    async function event(): Promise<string> {
-      const result = await pool!.query<{ id: string }>(`INSERT INTO geoportal_snapshots
-        (retrieved_at, source_date, source_url, payload)
-        VALUES (now(), $1, $2, $3) RETURNING id::text`,
-      [sourceDate, url, JSON.stringify({ Fecha: sourceDate, ResultadoConsulta: 'OK', ListaEESSPrecio: [] })]);
-      const id = result.rows[0].id;
-      await pool!.query("INSERT INTO station_observations (snapshot_id, province_id, price) VALUES ($1, '01', 1), ($1, '02', 1.2)", [id]);
-      await pool!.query('INSERT INTO alert_dispatch_events (snapshot_id) VALUES ($1)', [id]);
-      return id;
-    }
-
-    const sent: NotificationMessage[] = [];
-    const dispatcher = new AlertDispatcher(new PostgresDispatchStore(pool), new PostgresDispatchData(pool), {
-      async send(message) {
-        sent.push(message);
-        if (message.email === 'uncertain@example.com') throw new Error('SMTP acceptance unknown');
-        return 'accepted';
-      },
-    }, { enabled: true, verifiedSourceTimeZone: 'UTC' }, () => now);
-    const first = await event();
-    await dispatcher.run();
-    assert.equal(sent.length, 2);
-    assert.equal(sent.find(message => message.email === 'group@example.com')?.alerts.length, 2);
-    assert.equal(sent.some(message => message.email === 'cancel@example.com'), false);
-    let attempts = await pool.query('SELECT email, status FROM alert_dispatch_attempts ORDER BY email');
-    assert.deepEqual(attempts.rows, [
-      { email: 'group@example.com', status: 'accepted' },
-      { email: 'uncertain@example.com', status: 'uncertain' },
-    ]);
-
-    // Reprocessing the same event and processing new data during cooldown are harmless.
-    await pool.query("UPDATE alert_dispatch_events SET status = 'pending' WHERE snapshot_id = $1", [first]);
-    await event();
-    await dispatcher.run();
-    assert.equal(sent.length, 2);
-    await pool.query("UPDATE alert_dispatch_attempts SET finished_at = $1::timestamptz - interval '7 days' WHERE status = 'accepted'", [now]);
-    await event();
-    await dispatcher.run();
-    assert.equal(sent.length, 3);
-    assert.equal(sent[2].email, 'group@example.com');
-    attempts = await pool.query("SELECT email, status FROM alert_dispatch_attempts WHERE status = 'uncertain'");
-    assert.deepEqual(attempts.rows, [{ email: 'uncertain@example.com', status: 'uncertain' }]);
-    const cancelled = await pool.query("SELECT cancelled_at IS NOT NULL AS cancelled FROM subscriptions WHERE email = 'cancel@example.com'");
-    assert.equal(cancelled.rows[0].cancelled, true);
+    const before = await event('2026-01-01', '2026-01-03');
+    const equal = await event('2026-01-03', '2026-01-02');
+    const first = await event('2026-01-03', '2026-01-03');
+    const second = await event('2026-01-04', '2026-01-04');
+    const third = await event('2026-01-05', '2026-01-05');
+    const message: NotificationMessage = { email: 'user@example.com', alerts: [{
+      subscriptionId: id, provinceId: '01', nationalTarget: null, provincialTarget: '1', national: null, provincial: null,
+    }] };
+    const store = new PostgresDispatchStore(pool);
+    const repository = new SubscriptionConfigurationRepository(pool);
+    await store.withExclusiveLock(async () => {
+      const next = await store.nextEvent();
+      assert.equal(next?.snapshotId, equal);
+      assert.equal(next?.createdAt.toISOString(), '2026-01-02T00:00:00.000Z');
+      assert.equal(next?.retrievedAt.toISOString(), '2026-01-03T00:00:00.000Z');
+      await assert.rejects(repository.cancel(token), CancellationUnavailableError);
+      assert.equal(await store.reserve(before, message, new Date()), null);
+      assert.equal(await store.reserve(equal, message, new Date()), null);
+      assert.equal(await store.reserve(first, { ...message, email: 'other@example.com' }, new Date()), null);
+      const attempt = await store.reserve(first, message, new Date());
+      assert.ok(attempt);
+      assert.equal(await store.reserve(second, message, new Date()), null);
+      await store.finishAttempt(attempt, 'accepted', new Date());
+      assert.equal(await store.reserve(first, message, new Date()), null);
+      const nextAttempt = await store.reserve(second, message, new Date());
+      assert.ok(nextAttempt); // No seven-day cooldown.
+      await store.finishAttempt(nextAttempt, 'uncertain', new Date());
+      assert.equal(await store.reserve(third, message, new Date()), null);
+    });
+    await pool.query("DELETE FROM alert_dispatch_attempts WHERE status = 'accepted'");
+    await store.withExclusiveLock(async () => {
+      assert.equal(await store.reserve(first, message, new Date()), null);
+    });
+    await pool.query("UPDATE alert_dispatch_attempts SET status = 'rejected' WHERE status = 'uncertain'");
+    assert.equal(await repository.cancel(token), true);
+    await store.withExclusiveLock(async () => {
+      assert.equal(await store.reserve(third, message, new Date()), null);
+    });
   } finally {
     await pool?.end();
     await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
@@ -101,103 +85,99 @@ test('real PostgreSQL dispatch groups, enforces cooldown and preserves uncertain
   }
 });
 
-test('concurrent dispatch and cancellation are serialized while SMTP is in flight', {
+test('real dispatchers serialize live events, deduplicate replays and respect cancellation', {
   skip: !process.env.TEST_DATABASE_URL,
 }, async () => {
   const schema = `dispatch_test_${randomBytes(12).toString('hex')}`;
   const admin = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   let pool: Pool | undefined;
-  let app: INestApplication | undefined;
-  let releaseSend!: () => void;
-  const sendMayFinish = new Promise<void>(resolve => { releaseSend = resolve; });
-  let sendStarted!: () => void;
-  const sending = new Promise<void>(resolve => { sendStarted = resolve; });
-  let firstRun: Promise<void> | undefined;
   try {
     await admin.query(`CREATE SCHEMA "${schema}"`);
     pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL, options: `-c search_path=${schema}` });
     await ensureDatabaseSchema(pool);
-    await pool.query(SUBSCRIPTIONS_SCHEMA);
-    const migration = await readFile(join(process.cwd(), 'src/alert-dispatch/schema.sql'), 'utf8');
-    await pool.query(migration.slice(migration.indexOf('CREATE TABLE alert_dispatch_attempts')));
-    const token = 'b'.repeat(43);
-    const hash = createHash('sha256').update(token).digest('hex');
-    await pool.query(`INSERT INTO subscriptions (email, province_id, target_price, cancellation_token_hash)
-      VALUES ('concurrent@example.com', '01', 2, $1)`, [hash]);
-    const service = new SubscriptionsService();
-    const originalPool = (service as unknown as { pool: Pool }).pool;
-    (service as unknown as { pool: Pool }).pool = pool;
-    await originalPool.end();
-    @Module({
-      controllers: [SubscriptionsController],
-      providers: [{ provide: SubscriptionsService, useValue: {
-        tokenLimit: async () => undefined,
-        cancelToken: (body: { token: string }) => service.cancel({ cancellationToken: body.token }),
-      } }],
-    })
-    class TestModule {}
-    app = await NestFactory.create(TestModule, { logger: false });
-    await app.listen(0, '127.0.0.1');
-    const address = await app.getUrl();
-    const cancel = () => fetch(`${address}/subscriptions/cancel`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token }),
-    });
-
+    await migrateSubscriptions(pool);
+    await migrateConfirmationAttempts(pool);
+    await pool.query(DISPATCH_ATTEMPTS_SCHEMA);
     const now = new Date();
-    const source = new Date(now.getTime() - 60 * 60 * 1000);
-    if (source.getUTCHours() === 0 && source.getUTCMinutes() === 0 && source.getUTCSeconds() === 0) {
-      source.setUTCSeconds(1);
-    }
-    const sourceDate = `${String(source.getUTCDate()).padStart(2, '0')}/${String(source.getUTCMonth() + 1).padStart(2, '0')}/${source.getUTCFullYear()} ${String(source.getUTCHours()).padStart(2, '0')}:${String(source.getUTCMinutes()).padStart(2, '0')}:${String(source.getUTCSeconds()).padStart(2, '0')}`;
-    const url = 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
-    async function event(): Promise<void> {
-      const result = await pool!.query<{ id: string }>(`INSERT INTO geoportal_snapshots
-        (retrieved_at, source_date, source_url, payload)
-        VALUES (now(), $1, $2, $3) RETURNING id::text`,
-      [sourceDate, url, JSON.stringify({ Fecha: sourceDate, ResultadoConsulta: 'OK', ListaEESSPrecio: [] })]);
-      const id = result.rows[0].id;
-      await pool!.query("INSERT INTO station_observations (snapshot_id, province_id, price) VALUES ($1, '01', 1)", [id]);
-      await pool!.query('INSERT INTO alert_dispatch_events (snapshot_id) VALUES ($1)', [id]);
-    }
-    await event();
-    let sends = 0;
-    const mail = {
-      async send(): Promise<'accepted'> {
-        sends++;
-        sendStarted();
-        await sendMayFinish;
-        return 'accepted';
-      },
-    };
-    const dispatcher = () => new AlertDispatcher(
-      new PostgresDispatchStore(pool!), new PostgresDispatchData(pool!), mail,
-      { enabled: true, verifiedSourceTimeZone: 'UTC' }, () => now,
-    );
-    firstRun = dispatcher().run();
-    await Promise.race([sending, firstRun.then(() => { throw new Error('Dispatch finished before sending'); })]);
-    // A different store and connection cannot dispatch while the first holds its lock.
-    await dispatcher().run();
-    assert.equal(sends, 1);
-    assert.equal((await cancel()).status, 503);
-    const active = await pool.query("SELECT cancelled_at FROM subscriptions WHERE email = 'concurrent@example.com'");
-    assert.equal(active.rows[0].cancelled_at, null);
+    const confirmed = new Date(now.getTime() - 86400000);
+    const configs = await pool.query<{ id: string; email: string }>(`
+      INSERT INTO subscription_configurations (email, status, national, provincial, confirmed_at)
+      VALUES
+        ('active@example.com', 'active', '{"mode":"threshold","targetPrice":"2"}',
+          '{"provinceId":"02","mode":"threshold","targetPrice":"2"}', $1),
+        ('pending@example.com', 'pending', '{"mode":"threshold","targetPrice":"2"}', NULL, NULL)
+      RETURNING id::text, email`, [confirmed]);
+    const activeId = configs.rows.find(row => row.email === 'active@example.com')!.id;
+    const token = 'b'.repeat(64);
+    await pool.query('INSERT INTO subscription_cancellation_tokens VALUES ($1, $2)', [activeId, token]);
 
-    releaseSend();
-    await firstRun;
-    firstRun = undefined;
-    assert.equal((await cancel()).status, 204);
-    await event();
+    const sourceDate = `${String(now.getUTCDate()).padStart(2, '0')}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${now.getUTCFullYear()} 12:00:00`;
+    const liveUrl = 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
+    async function snapshot(province: string, price: number, offset: number, signal: boolean): Promise<string> {
+      const time = new Date(now.getTime() + offset);
+      const result = await pool!.query<{ id: string }>(`
+        INSERT INTO geoportal_snapshots (retrieved_at, source_date, source_url, payload)
+        VALUES ($1, $2, $3, $4::jsonb) RETURNING id::text`,
+      [time, sourceDate, liveUrl, JSON.stringify({ Fecha: sourceDate, ResultadoConsulta: 'OK', ListaEESSPrecio: [] })]);
+      const id = result.rows[0].id;
+      await pool!.query('INSERT INTO station_observations (snapshot_id, province_id, price) VALUES ($1, $2, $3)', [id, province, price]);
+      if (signal) await pool!.query('INSERT INTO alert_dispatch_events (snapshot_id, created_at) VALUES ($1, $2)', [id, time]);
+      return id;
+    }
+
+    // Province 02 is retained as context while only province 01 receives updates.
+    await snapshot('02', 1.4, -3000, false);
+    const first = await snapshot('01', 1, -2000, true);
+    const sent: NotificationMessage[] = [];
+    let releaseSend!: () => void;
+    let enteredSend!: () => void;
+    const entered = new Promise<void>(resolve => { enteredSend = resolve; });
+    const release = new Promise<void>(resolve => { releaseSend = resolve; });
+    const mail = { async send(message: NotificationMessage): Promise<'accepted'> {
+      sent.push(message);
+      if (sent.length === 1) { enteredSend(); await release; }
+      return 'accepted';
+    } };
+    const dispatcher = () => new AlertDispatcher(new PostgresDispatchStore(pool!), new PostgresDispatchData(pool!), mail,
+      { enabled: true }, () => now);
+    const firstRun = dispatcher().run();
+    await entered;
+    try {
+      await dispatcher().run();
+      assert.equal(sent.length, 1);
+    } finally {
+      releaseSend();
+      await firstRun;
+    }
+    assert.equal(sent[0].email, 'active@example.com');
+    assert.equal(sent[0].alerts[0].nationalTarget, '2');
+    assert.equal(sent[0].alerts[0].provincialTarget, null);
+    assert.equal(sent[0].alerts[0].national?.price, 1.2);
+    assert.equal(sent[0].alerts[0].provincial?.price, 1.4);
+    assert.equal(sent[0].alerts[0].provincial?.sourceDate, sourceDate);
+
+    // Requeue the same event, then ingest a new qualifying update immediately.
+    await pool.query("UPDATE alert_dispatch_events SET status = 'pending', finished_at = NULL WHERE snapshot_id = $1", [first]);
+    const second = await snapshot('01', 0.8, -1000, true);
+    await Promise.all([dispatcher().run(), dispatcher().run()]);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].alerts[0].national?.price, 1.1);
+    assert.equal(sent[1].alerts[0].provincial?.price, 1.4);
+    const attempts = await pool.query<{ snapshot_id: string; status: string; email: string }>(
+      'SELECT snapshot_id::text, status, email FROM alert_dispatch_attempts ORDER BY snapshot_id');
+    assert.deepEqual(attempts.rows, [
+      { snapshot_id: first, status: 'accepted', email: 'active@example.com' },
+      { snapshot_id: second, status: 'accepted', email: 'active@example.com' },
+    ]);
+
+    assert.equal(await new SubscriptionConfigurationRepository(pool).cancel(token), true);
+    const third = await snapshot('01', 0.7, -500, true);
     await dispatcher().run();
-    assert.equal(sends, 1);
-    const attempts = await pool.query('SELECT status FROM alert_dispatch_attempts');
-    assert.deepEqual(attempts.rows, [{ status: 'accepted' }]);
-    const cancelled = await pool.query("SELECT cancelled_at IS NOT NULL AS cancelled FROM subscriptions WHERE email = 'concurrent@example.com'");
-    assert.equal(cancelled.rows[0].cancelled, true);
+    assert.equal(sent.length, 2);
+    const event = await pool.query<{ status: string }>('SELECT status FROM alert_dispatch_events WHERE snapshot_id = $1', [third]);
+    assert.equal(event.rows[0].status, 'complete');
+    assert.equal((await pool.query('SELECT 1 FROM alert_dispatch_attempts WHERE snapshot_id = $1', [third])).rowCount, 0);
   } finally {
-    releaseSend();
-    await firstRun?.catch(() => {});
-    await app?.close();
     await pool?.end();
     await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     await admin.end();

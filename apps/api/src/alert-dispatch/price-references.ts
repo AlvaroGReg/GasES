@@ -4,7 +4,8 @@ import { AlertSnapshot, DispatchEvent, PriceReference } from './contracts';
 // price-data.service.ts. This query deliberately never calls latest().
 const REFERENCES_SQL = `
   WITH event AS (
-    SELECT id, retrieved_at FROM geoportal_snapshots WHERE id = $1::BIGINT
+    SELECT id, retrieved_at, (retrieved_at AT TIME ZONE 'UTC')::date AS event_date
+    FROM geoportal_snapshots WHERE id = $1::BIGINT
   ),
   snapshot_dates AS (
     SELECT s.id, s.source_date, s.retrieved_at,
@@ -43,9 +44,16 @@ const REFERENCES_SQL = `
              retrieved_at DESC, id DESC
   ),
   fresh AS (
-    SELECT * FROM selected
-    WHERE data_date >= CURRENT_DATE - INTERVAL '1 month'
-      AND data_date <= CURRENT_DATE
+    SELECT selected.* FROM selected CROSS JOIN event e
+    WHERE data_date >= e.event_date - INTERVAL '1 month'
+      AND data_date <= e.event_date
+  ),
+  valid_live_event AS (
+    SELECT EXISTS (
+      SELECT 1 FROM province_snapshots p CROSS JOIN event e
+      WHERE p.id = e.id AND NOT p.historical_snapshot
+        AND p.data_date <= e.event_date
+    ) AS valid
   )
   SELECT
     EXISTS (SELECT 1 FROM event) AS event_exists,
@@ -53,7 +61,7 @@ const REFERENCES_SQL = `
       'provinceId', province_id, 'price', ROUND(price, 4),
       'sourceDate', source_date, 'retrievedAt', retrieved_at,
       'observationCount', observation_count, 'provinceCount', 1,
-      'updated', id = $1::BIGINT
+      'updated', id = $1::BIGINT AND (SELECT valid FROM valid_live_event)
     ) ORDER BY province_id) FROM selected), '[]'::jsonb) AS provinces,
     (SELECT jsonb_build_object(
       'price', ROUND(AVG(price), 4),
@@ -62,7 +70,7 @@ const REFERENCES_SQL = `
       'dataDateFrom', MIN(data_date)::TEXT, 'dataDateTo', MAX(data_date)::TEXT,
       'retrievedAtFrom', MIN(retrieved_at), 'retrievedAtTo', MAX(retrieved_at),
       'observationCount', SUM(observation_count), 'provinceCount', COUNT(*),
-      'updated', BOOL_OR(id = $1::BIGINT)
+      'updated', BOOL_OR(id = $1::BIGINT) AND (SELECT valid FROM valid_live_event)
     ) FROM fresh HAVING COUNT(*) > 0) AS national
 `;
 

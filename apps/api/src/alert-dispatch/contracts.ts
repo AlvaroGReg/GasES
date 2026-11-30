@@ -14,9 +14,13 @@ export interface PriceReference {
 export interface Subscription {
   id: string;
   email: string;
-  provinceId: string;
-  targetPrice: number;
+  confirmedAt: Date;
+  national: Preference | null;
+  provincial: (Preference & { provinceId: string }) | null;
 }
+
+export type Preference = { mode: 'threshold'; targetPrice: string } |
+  { mode: 'periodic'; frequency: 'daily' | 'weekly' };
 
 export interface AlertSnapshot {
   national: PriceReference | null;
@@ -28,26 +32,24 @@ export interface AlertSnapshot {
 
 export interface DispatchEvent {
   snapshotId: string;
+  createdAt: Date;
+  retrievedAt: Date;
 }
 
 export interface DispatchData {
-  // Must exclude inactive subscriptions and addresses in cooldown or with
-  // unresolved attempts, before evaluating any subscription.
   eligibleSubscriptions(now: Date): Promise<Subscription[]>;
   // Calculate references for this exact event, never later snapshots.
   references(event: DispatchEvent): Promise<AlertSnapshot>;
-  // Validate live origin, source response, nonempty valid observations and
-  // source timestamp using the explicitly verified IANA zone. Return null
-  // for malformed, historical, invalid or ambiguous local timestamps.
-  validatedSourceInstant(event: DispatchEvent, verifiedSourceTimeZone: string): Promise<Date | null>;
+  validLiveEvent(event: DispatchEvent): Promise<boolean>;
 }
 
 export interface NotificationMessage {
   email: string;
   alerts: Array<{
     subscriptionId: string;
-    provinceId: string;
-    targetPrice: number;
+    provinceId: string | null;
+    nationalTarget: string | null;
+    provincialTarget: string | null;
     national: PriceReference | null;
     provincial: PriceReference | null;
   }>;

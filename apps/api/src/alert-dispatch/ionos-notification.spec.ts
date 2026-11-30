@@ -14,8 +14,8 @@ const provincial = { price: 1.1, sourceDate: '01/10/2026 12:00:00', retrievedAt:
 const message: NotificationMessage = {
   email: 'user@example.com',
   alerts: [
-    { subscriptionId: 'a', provinceId: '01', targetPrice: 1.3, national, provincial },
-    { subscriptionId: 'b', provinceId: '02', targetPrice: 1.2, national, provincial: null },
+    { subscriptionId: 'a', provinceId: '01', nationalTarget: null, provincialTarget: '1.3', national, provincial },
+    { subscriptionId: 'b', provinceId: '02', nationalTarget: null, provincialTarget: '1.2', national, provincial: null },
   ],
 };
 

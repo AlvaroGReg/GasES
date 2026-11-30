@@ -70,6 +70,13 @@ function sourceCalendarDay(sourceDate: string): number | null {
   return date.getTime();
 }
 
+export function isEligibleSourceDate(sourceDate: string, now: Date): boolean {
+  if (!Number.isFinite(now.getTime())) return false;
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const day = sourceCalendarDay(sourceDate);
+  return day !== null && day <= today && day > today - 30 * 86_400_000;
+}
+
 /** Errors propagate so the caller can fail closed with HTTP 503. */
 export async function getEligibleProvinces(
   database: { query(text: string): Promise<{ rows: ProvinceRow[] }> },
@@ -77,12 +84,8 @@ export async function getEligibleProvinces(
 ): Promise<{ provinces: EligibleProvince[] }> {
   const now = clock();
   if (!Number.isFinite(now.getTime())) throw new Error('Invalid eligibility clock');
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const result = await database.query(LATEST_PROVINCES_SQL);
   return {
-    provinces: result.rows.filter((row) => {
-      const day = sourceCalendarDay(row.sourceDate);
-      return day !== null && day <= today && day > today - 30 * 86_400_000;
-    }),
+    provinces: result.rows.filter((row) => isEligibleSourceDate(row.sourceDate, now)),
   };
 }

@@ -19,13 +19,20 @@ export const DISPATCH_ATTEMPTS_SCHEMA = `
     finished_at TIMESTAMPTZ,
     UNIQUE (snapshot_id, email)
   );
+  -- The ledger survives attempt retention/purging. No FK to configurations:
+  -- subscription migrations and this disabled consumer may initialize in either order.
+  CREATE TABLE IF NOT EXISTS alert_dispatch_reservations (
+    snapshot_id BIGINT NOT NULL REFERENCES alert_dispatch_events(snapshot_id),
+    configuration_id BIGINT NOT NULL,
+    PRIMARY KEY (snapshot_id, configuration_id)
+  );
   CREATE INDEX IF NOT EXISTS alert_dispatch_attempts_email_idx
     ON alert_dispatch_attempts (email, status, finished_at);
   CREATE UNIQUE INDEX IF NOT EXISTS alert_dispatch_attempts_unresolved_email_idx
     ON alert_dispatch_attempts (email) WHERE status IN ('reserved', 'uncertain');
 `;
 
-export function dispatchConfiguration(env: NodeJS.ProcessEnv): { enabled: false } | { enabled: true; timeZone: string } {
+export function dispatchConfiguration(env: NodeJS.ProcessEnv): { enabled: false } | { enabled: true } {
   if (env.ALERT_DISPATCH_ENABLED !== 'true') return { enabled: false };
   throw new Error('Legacy alert dispatch is incompatible with the subscription design and cannot be enabled.');
 }
@@ -52,7 +59,7 @@ export class AlertDispatchConsumer implements OnModuleInit, OnApplicationBootstr
         this.dispatcher = new AlertDispatcher(
           new PostgresDispatchStore(pool), new PostgresDispatchData(pool),
           new IonosNotificationAdapter(createIonosSmtpAdapter(smtpConfig)),
-          { enabled: true, verifiedSourceTimeZone: config.timeZone },
+          { enabled: true },
         );
       }
     } catch (error) {

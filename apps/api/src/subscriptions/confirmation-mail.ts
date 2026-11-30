@@ -71,7 +71,9 @@ export class PostgresConfirmationReservation implements ConfirmationReservation 
       await client.query('BEGIN');
       transaction = true;
       const blocked = await client.query(
-        "SELECT 1 FROM subscription_mail_attempts WHERE email = $1 AND outcome IN ('reserved', 'uncertain') LIMIT 1", [email],
+        `SELECT 1 FROM subscription_mail_attempts WHERE email = $1 AND outcome IN ('reserved', 'uncertain')
+         UNION ALL
+         SELECT 1 FROM alert_dispatch_attempts WHERE email = $1 AND status IN ('reserved', 'uncertain') LIMIT 1`, [email],
       );
       if (blocked.rowCount !== 0 || !await this.preparePending(client, { ...configuration, email }, tokens)) {
         await client.query('COMMIT');

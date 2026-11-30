@@ -28,10 +28,11 @@ export function formatNotification(message: NotificationMessage): MailMessage {
   const lines = ['Tus alertas de precio de gasóleo C:', ''];
   for (const alert of message.alerts) {
     lines.push(
-      `Alerta ${alert.subscriptionId} — provincia (código ${alert.provinceId})`,
-      `Precio objetivo: ${price(alert.targetPrice)}`,
+      `Alerta ${alert.subscriptionId}`,
+      ...(alert.nationalTarget === null ? [] : [`Objetivo nacional: ${price(Number(alert.nationalTarget))}`]),
+      ...(alert.provincialTarget === null ? [] : [`Objetivo provincial (código ${alert.provinceId}): ${price(Number(alert.provincialTarget))}`]),
       ...reference('Media nacional', alert.national, true),
-      ...reference('Media provincial', alert.provincial),
+      ...(alert.provinceId === null ? [] : reference('Media provincial', alert.provincial)),
       '',
     );
   }
