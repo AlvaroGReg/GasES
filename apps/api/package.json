@@ -6,6 +6,7 @@
     "build": "nest build",
     "start": "nest start",
     "start:dev": "nest start --watch",
+    "test": "nest build && node --test dist/subscriptions.spec.js dist/smtp/ionos-smtp.spec.js dist/alert-dispatch/core.spec.js dist/alert-dispatch/consumer.spec.js dist/alert-dispatch/data.spec.js dist/alert-dispatch/ionos-notification.spec.js dist/alert-dispatch/price-references.spec.js dist/alert-dispatch/price-references.integration.spec.js dist/alert-dispatch/dispatcher.integration.spec.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -13,6 +14,8 @@
     "@nestjs/common": "^11.1.3",
     "@nestjs/core": "^11.1.3",
     "@nestjs/platform-express": "^11.1.3",
+    "@types/nodemailer": "^8.0.2",
+    "nodemailer": "^10.6.2",
     "pg": "^8.16.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"

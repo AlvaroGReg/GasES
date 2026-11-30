@@ -35,7 +35,7 @@ PostgreSQL provides shared persistence. The package structure and database acces
 | Worker | Retrieve Geoportal responses, perform ingestion-level checks, and persist the complete response and station observations to PostgreSQL. It handles ingestion only; the backend owns derived calculations and alert behavior. |
 | PostgreSQL | Store the data needed for prices, subscriptions, and notification state. |
 
-Deployment will use Docker and Railway, initially with a development environment only. The worker will be a separate Railway cron service: it retrieves and persists source data, completes its job, and exits. The API/backend owns derived price data; calculations are not duplicated in the worker or frontend. IONOS mailbox SMTP is the selected initial email transport. A scheduled backend alert-dispatch job will evaluate subscriptions and send notifications after eligible price ingestion; the ingestion worker remains separate. No message queue is assumed.
+Deployment will use Docker and Railway, initially with a development environment only. The worker is a separate Railway cron service. A PostgreSQL outbox row signals a live ingestion with valid provincial prices in the same transaction as the snapshot; historical imports do not enqueue events. The API/backend owns derived price data, alert evaluation, and dispatch. IONOS mailbox SMTP is the selected initial email transport. The consumer is disabled by default; end-to-end recovery and concurrency still require verification.
 
 ## Price retrieval
 
@@ -64,7 +64,7 @@ Station identity is ignored when calculating averages; stations are not speciall
 
 The map's latest provincial reference uses the province's latest snapshot containing valid prices, regardless of age; the frontend fades older provincial data toward gray based on the snapshot's source date. The national average separately excludes provincial snapshots older than one calendar month. The selected-province detail shows the individual valid station prices from the same snapshot as the average. These are backend read/calculation semantics; the frontend displays the values and dates supplied by the API without recalculating them.
 
-If a query fails, its response is unexpected, or it contains no valid data, do not replace the last valid value with an empty one or assign it a new date. Do not generate alerts from failed queries or old data. Validate source responses and dates before treating a snapshot as eligible for alerts; the exact staleness threshold remains pending.
+If a query fails, its response is unexpected, or it contains no valid data, do not replace the last valid value with an empty one or assign it a new date. Do not generate alerts from failed queries or old data. Validate source responses and dates before treating a snapshot as eligible for alerts; reject source data older than 48 hours or dated in the future.
 
 ## Subscriptions and alerts
 
@@ -81,16 +81,18 @@ The email includes both available references, their dates, and a reminder to con
 ### Frequency and cancellation
 
 - Send at most **one email per address every seven days**, grouping alerts that qualify at send time.
+- Do not impose an application-level hourly quota or batch size. Send all notifications that qualify and rely on IONOS to notify the account owner if its sending limit is reached. If SMTP rejects or defers messages because a provider limit has been reached, record the failed outcomes and handle them under the notification retry policy; do not mark them as sent.
 - Do not evaluate that address's alerts during the waiting period. When it ends, evaluate again when new valid data arrives; if a condition is still met, another email may be sent.
 - Frequency is fixed initially; configurable frequency is out of scope for the first release.
-- Create and cancel subscriptions through the API from the frontend. Cancellation must exclude the alert from active alerts. Whether to physically delete or retain it as inactive, and the retention policy, remain undecided.
+- Create and cancel subscriptions through the API from the frontend. Cancellation deactivates the alert; retain the inactive subscription without an automatic time limit.
 
-Persist the state needed to enforce the email limit across process restarts. Design execution to avoid duplicate emails on retries or concurrent runs; record send outcomes and ensure failed notifications are not presented as sent. SMTP retry details and delivery guarantees remain pending.
+Persist the state needed to enforce the email limit across process restarts. Design execution to avoid duplicate emails on retries or concurrent runs; record send outcomes and ensure failed notifications are not presented as sent. Do not automatically retry an outcome where SMTP acceptance is uncertain; prioritize duplicate prevention. Other retry details remain pending.
 
 ### Email transport and IONOS access
 
-- Send alert email through the selected IONOS mailbox using authenticated SMTP over TLS. Verify that the mailbox plan permits this use, obtain the exact SMTP hostname/port/security settings from IONOS, check sending limits, and test connectivity from Railway before enabling subscriptions. Do not guess the SMTP endpoint or place mailbox credentials in source control.
-- Keep SMTP configuration in Railway secrets (for example, host, port, username, password, and sender address); settle the exact variable names when implementing the mail adapter. Use `alvarogreg@agreg.es` only after confirming it is an active, permitted sender mailbox.
+- The user confirmed that the IONOS mailbox is active and can send and receive email. Use authenticated SMTP over TLS with the confirmed IONOS Spain settings: host `smtp.ionos.es`, port `465`, SSL/TLS. The username and sender address must be the actual configured mailbox address.
+- Do not add an application-level hourly quota or batch size. Send all qualifying notifications and rely on IONOS to notify the account owner if its sending limit is reached. Handle SMTP rejections or temporary deferrals as failed delivery outcomes, according to the retry policy.
+- Test SMTP connectivity and actual delivery from Railway before enabling user subscriptions. Keep SMTP configuration in Railway secrets (for example, host, port, username, password, and sender address); settle the exact variable names when implementing the mail adapter. Never place mailbox credentials in source control.
 - Inspect existing DNS records before making or removing changes; do not remove records based on assumptions or disable mail/web services inadvertently.
 - The project-root `opencode.json` contains the project-scoped IONOS Hosting MCP endpoint for agent use. It reads `IONOS_HOSTING_MCP_TOKEN` from the environment. That token is for OpenCode's IONOS Hosting MCP access only: do not commit it, put it in Railway, or use it as an SMTP credential. The MCP can manage supported IONOS domain/DNS resources, but it does not configure mailboxes or SMTP. Before DNS changes, inspect the current zone and any IONOS service-conflict warnings; never replace MX records blindly.
 
@@ -158,15 +160,16 @@ Keep the Geoportal adapter separate from calculations and alert logic. In partic
 ## Deployment
 
 - Railway will initially host only the development environment, with separate web, API, worker, and PostgreSQL services. See the README for their deployment configuration.
-- Use basic PostgreSQL with persistent storage and no backups for now. Historical source data can be queried again, but live snapshots and original retrieval times may be lost. Revisit backups before storing subscriptions or other non-recoverable data.
-- Railway cron starts the worker; the worker does not need a public domain to perform its job. Alert dispatch must run as a backend scheduled job after successful ingestion and does not depend on an open browser session. Keep it separate from the worker's ingestion responsibility.
+- Use Railway's native daily PostgreSQL volume backups before storing real subscriptions. Railway documents six days of retention. Verify backup creation and restoration; the scheduled backup time has not been established. After a restore, keep alert dispatch stopped until notification history has been reviewed to avoid duplicate sends.
+- Railway cron starts the worker; the worker does not need a public domain to perform its job. After eligible ingestion the worker explicitly signals the backend to dispatch alerts; evaluation and sending remain backend responsibilities and do not depend on an open browser session.
 
 ## Pending decisions
 
-- IONOS SMTP: verify mailbox eligibility and sending limits, determine the authoritative SMTP settings, store credentials as Railway secrets, and test TLS connectivity and delivery from the deployed environment.
-- Alert-dispatch scheduling and coordination with successful daily ingestion; prevent duplicate sends on retries/concurrent executions.
+- IONOS SMTP: store credentials as Railway secrets and test TLS connectivity and delivery from the deployed environment before enabling user subscriptions.
+- Verify the backend outbox consumer and its recovery and concurrency coordination, including cancellation races and duplicate prevention.
+- Establish the source timestamp's time zone from authoritative evidence before enabling dispatch. The source timestamp itself does not specify a zone.
 - Configure and authenticate the project-scoped IONOS Hosting MCP by providing `IONOS_HOSTING_MCP_TOKEN` through the local agent environment. The project config is present; the token is not. Use the MCP to inspect DNS before any changes.
-- Alert-specific freshness threshold, retries, recovery, and partial-failure handling.
+- Alert retry timing, recovery, and partial-failure handling, excluding automatic retries of uncertain SMTP outcomes.
 - API contracts, input validation, email normalization, and subscription management mechanisms.
-- Alert deletion or deactivation and data and history retention policy.
+- Notification history retention policy and cancellation mechanism.
 - PostgreSQL access technology and frontend tooling beyond React/Vite and `d3-geo` for the provincial map.

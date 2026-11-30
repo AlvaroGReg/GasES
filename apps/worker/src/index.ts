@@ -35,7 +35,8 @@ async function retrieveDataset(): Promise<void> {
       GEOPORTAL_URL,
       AbortSignal.any([activeRequest.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
       (retrievedAt, sourceDate, dataset) =>
-        persistGeoportalDataset(pool, retrievedAt, sourceDate, GEOPORTAL_URL, dataset),
+        persistGeoportalDataset(pool, retrievedAt, sourceDate, GEOPORTAL_URL, dataset,
+          { signalLiveIngestion: true }),
     );
 
     console.info(

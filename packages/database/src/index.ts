@@ -33,6 +33,15 @@ const SCHEMA_SQL = `
     ON station_observations (snapshot_id);
   CREATE INDEX IF NOT EXISTS geoportal_snapshots_retrieved_at_idx
     ON geoportal_snapshots (retrieved_at DESC);
+
+  CREATE TABLE IF NOT EXISTS alert_dispatch_events (
+    snapshot_id BIGINT PRIMARY KEY REFERENCES geoportal_snapshots(id),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'complete', 'expired')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at TIMESTAMPTZ
+  );
+
+  UPDATE station_observations SET price = NULL WHERE price <= 0;
 `;
 
 export async function ensureDatabaseSchema(database: {
@@ -94,6 +103,11 @@ function sourceNumber(value: unknown): string | null {
   return Number.isFinite(Number(normalized)) ? normalized : null;
 }
 
+function sourcePrice(value: unknown): string | null {
+  const price = sourceNumber(value);
+  return price !== null && Number(price) > 0 ? price : null;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -104,6 +118,7 @@ export async function persistGeoportalDataset(
   sourceDate: string | null,
   sourceUrl: string,
   dataset: unknown,
+  options: { signalLiveIngestion?: boolean } = {},
 ): Promise<number> {
   const client = await pool.connect();
   try {
@@ -120,19 +135,31 @@ export async function persistGeoportalDataset(
       ? dataset.ListaEESSPrecio
       : [];
 
+    let hasValidPrice = false;
     for (const station of stations) {
       if (!isRecord(station)) {
         continue;
       }
 
       const values = STATION_FIELDS.map(([field, sourceField]) =>
-        field === 'latitude' || field === 'longitude' || field === 'price'
-          ? sourceNumber(station[sourceField])
-          : sourceText(station[sourceField]),
+        field === 'price'
+          ? sourcePrice(station[sourceField])
+          : field === 'latitude' || field === 'longitude'
+            ? sourceNumber(station[sourceField])
+            : sourceText(station[sourceField]),
       );
+      if (sourcePrice(station.PrecioProducto) !== null && sourceText(station.IDProvincia)) {
+        hasValidPrice = true;
+      }
       await client.query(STATION_INSERT, [snapshotId, ...values]);
     }
 
+    if (options.signalLiveIngestion && hasValidPrice) {
+      await client.query(
+        'INSERT INTO alert_dispatch_events (snapshot_id) VALUES ($1) ON CONFLICT (snapshot_id) DO NOTHING',
+        [snapshotId],
+      );
+    }
     await client.query('COMMIT');
     return stations.filter(isRecord).length;
   } catch (error) {

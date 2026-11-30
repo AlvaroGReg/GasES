@@ -15,6 +15,16 @@ corepack pnpm dev
 `pnpm dev` starts PostgreSQL, the API, the frontend, and the worker with Docker Compose Watch enabled. Source changes are synchronized into the app containers; changes to package manifests rebuild them.
 
 Run the worker's automated tests with `corepack pnpm --filter @gases/worker test`.
+Run the API's isolated tests with `corepack pnpm --filter @gases/api test`. To
+run the additional PostgreSQL integration test, set `TEST_DATABASE_URL` to a
+disposable dedicated database; the test creates tables and updates test data.
+
+**Alerts are not ready for real subscribers.** Live ingestion records a durable
+PostgreSQL event and the API contains a consumer, but the end-to-end recovery
+and concurrency guarantees still require verification. Subscription creation
+and dispatch are disabled by default; do not enable them for real subscribers.
+No actual delivery has been tested. A source timestamp time zone must be
+verified before dispatch.
 
 - Frontend: <http://localhost:5173>
 - API health check: <http://localhost:3000/health>
@@ -33,6 +43,13 @@ The PostgreSQL data is stored in the `postgres_data` Docker volume. On startup, 
 - `GET /prices/latest` for provincial averages from each province's latest valid snapshot and a national average that includes only provinces with a snapshot from the last calendar month.
 - `GET /prices/history?period=1y` for national history. Supported periods are `1y`, `6m`, `3m`, and `1m`; add `provinceId=<Geoportal ID>` for a provincial series.
 - `GET /prices/observations?limit=20` for a bounded list of station prices from the latest current-price snapshot (limit 1–100).
+- `POST /subscriptions` (disabled by default): accepts `email`, `provinceId`,
+  and `targetPrice` strings and returns a one-time cancellation token. Preserve
+  the token securely; the server stores only its hash.
+- `POST /subscriptions/cancel`: accepts `cancellationToken` in the request body
+  and deactivates the subscription without deleting its record. A 204 response
+  does not reveal whether a token exists. If dispatch or an unresolved
+  reservation prevents safe cancellation, it returns 503 and must be retried.
 
 ## Scheduled worker
 
@@ -63,4 +80,28 @@ Reference variables use the exact Railway service name, which is case-sensitive.
 
 The worker configuration schedules one run daily at 23:24 UTC and disables automatic restarts; failed runs require investigation. The API initializes the schema and imports missing historical dates in the background. Check the API's `/health`, the web page and its price requests, and the worker logs after its scheduled execution. An empty database can take time to populate.
 
-No database backups are configured for this development stage. Historical prices can be imported again, but live snapshots and their original retrieval times may not be recoverable. Revisit this before storing subscriptions or other data that cannot be recreated.
+Before storing real subscriptions, configure Railway's native daily PostgreSQL
+volume backups, verify backup creation and restoration, and account for the
+documented six-day retention. No backup time has been selected. After a restore,
+keep dispatch stopped until notification history has been reviewed.
+
+For a future controlled SMTP test, the API service will require `SMTP_USERNAME`,
+`SMTP_PASSWORD`, and `SMTP_FROM` as Railway secrets; the username and sender
+must be the same mailbox. The adapter fixes the host to `smtp.ionos.es`, port
+`465`, with TLS. These are not `IONOS_HOSTING_MCP_TOKEN`. Do not configure them,
+deploy, send a real test, or enable subscriptions without the owner's separate
+authorization. Agree a recipient and obtain confirmation of receipt first.
+
+`SUBSCRIPTIONS_ENABLED` and `ALERT_DISPATCH_ENABLED` default to disabled. The
+consumer also requires an independently verified `SOURCE_TIME_ZONE` and
+`SOURCE_TIME_ZONE_VERIFIED=true`; the Geoportal timestamp has no stated time
+zone. Do not set these flags until the prerequisites are met. The consumer
+checks pending database events on startup and every minute. Events older than
+48 hours or dated in the future are expired without dispatch. A `reserved` or
+`uncertain` attempt must be investigated manually and is never automatically
+resent; a reservation also temporarily blocks cancellation until it is resolved.
+An SMTP acceptance is not proof of final delivery. Database restore requires
+dispatch to remain disabled while notification history is reviewed.
+Definite SMTP rejections and deferrals are recorded as failures, not successes.
+They are not retried for the same ingestion event; a later eligible event may
+trigger another attempt. No application-level sending quota or batching is set.
