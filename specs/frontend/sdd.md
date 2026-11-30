@@ -176,4 +176,4 @@ Introduce GasEs as a project to make public gas oil C prices easier to consult a
 ## Open questions
 
 - Verify and record the boundary GeoJSON's original data source, applicable license, and attribution requirements before adding it to the repository. The preferred implementation is to bundle the reviewed asset locally.
-- What route and API contracts should the subscription creation, confirmation, and cancellation flow use?
+- What frontend routes should host the subscription creation, confirmation, and cancellation pages? The target API contract is in the [Subscriptions SDD](../subscriptions/sdd.md).

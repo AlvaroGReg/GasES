@@ -21,7 +21,7 @@ The current API has an experimental, disabled-by-default subscription and dispat
 - Confirmation links expire 24 hours after issue and are single-use. Opening a link displays a confirmation page; activation requires an explicit action, so automated email link scanners cannot activate a subscription. Expired or used links must not activate it; the user can submit a new request.
 - Normalize email consistently for uniqueness, lookup, and dispatch. An active configuration cannot be overwritten by an unconfirmed request. New requests for an address with an active configuration do not alter it; the owner must cancel and create a new configuration to change preferences.
 - If a new request arrives for an address with a pending configuration and no active configuration, replace its pending preferences and invalidate its previous confirmation link, then send a new confirmation message. At activation, enforce active-email uniqueness atomically. A province eligible when requested may age out while confirmation is pending; retain the preference if confirmed, but apply the normal pause and stale-data rules.
-- Return the same generic submission response whether an address is new, already active, or pending, without disclosing its subscription status. Do not claim that a confirmation email was sent in every case. Apply abuse protection to submission and confirmation requests; precise limits remain an operational decision.
+- Return the same generic submission response whether an address is new, already active, pending, or silently limited by email, without disclosing its subscription status. Do not claim that a confirmation email was sent in every case. Apply the abuse protections specified below.
 - Generate high-entropy, unguessable tokens, store only token hashes, and do not expose tokens in server access logs. Cancellation links remain usable while the configuration is active or pending and are invalidated after cancellation. Opening a link never cancels on its own: require an explicit confirmation action. A repeated or invalid cancellation request must not disclose whether a subscription exists.
 
 ## Provincial availability and coverage
@@ -48,7 +48,17 @@ Do not apply the former global seven-day cooldown: send qualifying threshold ale
 - Periodic updates do not transform an old reference into new data and do not turn a backfill into a threshold trigger.
 - Send due updates even if ingestion fails, is missed, or has not completed by the summary run, using the latest available reference. The summary run does not wait indefinitely for ingestion; a later successful ingestion may independently trigger a threshold alert.
 - Persist due periods and coordinate concurrent schedulers. If the backend is unavailable at a scheduled run, on recovery send at most one catch-up update per selected scope, using the latest reference; skip additional missed periods rather than replaying a backlog. Keep the original cadence anchor rather than shifting the schedule after a delay. Group scopes due together where possible. Never automatically retry an attempt whose SMTP acceptance is uncertain, including during catch-up; record and investigate it before further sends to that address.
-- The worker remains responsible for ingestion only. The backend owns the independent summary scheduler and sending. For definite SMTP rejection, record the outcome; retry timing remains an operational decision.
+- The worker remains responsible for ingestion only. The backend owns the independent summary scheduler and sending.
+
+## SMTP outcomes and retries
+
+Classify a send as accepted only when SMTP acceptance is definite, rejected only when non-acceptance is definite, and uncertain otherwise, including unclassified exceptions and interrupted sends. Acceptance means the SMTP server accepted the message, not proof of final delivery.
+
+Do not automatically retry the same confirmation, threshold, or summary message, including after a definite rejection. Record the outcome and make failures visible to operators without logging email addresses or message contents. A later eligible threshold event or summary period is a new message and can be attempted; a user may submit a new confirmation request. Do not reclassify a failed summary as sent. A rejected summary period does not move the cadence anchor or generate catch-up retries. A `reserved` or uncertain attempt blocks further sends to the address until an operator reviews and resolves it; this takes precedence over normal cadence. Do not impose a sending quota or batching cap.
+
+Use durable, unique identities for a threshold event per configuration and a summary period per configuration and scope. Coordinate reservation, cancellation, and concurrent senders, recording the exact outcome so a process restart does not resend an accepted or unresolved message. A retry after definite rejection would be a future policy change, not an implicit scheduler recovery.
+
+Retain resolved notification-attempt details for **90 days** after resolution, then delete them, including stored recipient and message content. Never automatically delete unresolved `reserved` or uncertain attempts; keep them until reviewed, then apply the same 90-day period from resolution. Pruning must preserve the minimal durable scheduling and deduplication state needed to avoid replaying old events or summary periods; expired events must not become eligible again. This policy does not change the indefinite retention of inactive subscription records. Database backups can retain deleted details until those backups expire under the separately documented backup policy.
 
 ## Email content
 
@@ -58,9 +68,46 @@ Identify the selected scopes and the reason for each included alert or update. I
 
 The header action and Home callout lead to a dedicated subscription page. The form collects the email, scopes, the eligible province when needed, and each scope's mode and corresponding target or cadence. It explains coverage limitations and the confirmation requirement. Handle validation, loading, error, and success states; communicate that confirmation is required. User-facing copy follows the existing localization requirements.
 
-The backend owns eligibility validation, active-email uniqueness, confirmation and cancellation, reference evaluation, periodic scheduling, dispatch, and persistent notification state. It must enforce the rules even when a client bypasses the form. Coordinate cancellation and sending to avoid dispatching a configuration after cancellation is confirmed. Concrete API routes and response envelopes, operational abuse limits, and the authoritative source time zone remain pending. Until the source time zone is verified, do not guess it or enable subscription behavior that depends on source age.
+The backend owns eligibility validation, active-email uniqueness, confirmation and cancellation, reference evaluation, periodic scheduling, dispatch, and persistent notification state. It must enforce the rules even when a client bypasses the form. Coordinate cancellation and sending to avoid dispatching a configuration after cancellation is confirmed. Until the source time zone is verified, do not guess it or enable subscription behavior that depends on source age.
 
 Keep the existing safety requirements: durable ingestion signals, duplicate prevention and concurrency coordination, SMTP outcome recording, no automatic retry when acceptance is uncertain, verified backup and restore, and verified SMTP delivery before real subscriptions are enabled. See [Technical Architecture](../../tech.md).
+
+### Target API contract
+
+These are target contracts, not the currently implemented legacy endpoints. Use JSON, reject unknown fields, and return `Cache-Control: no-store` on subscription and token responses. Require HTTPS outside local development. The frontend must not receive email addresses or tokens in error details or logs.
+
+| Route | Request and response |
+| --- | --- |
+| `GET /subscriptions/eligible-provinces` | Return `{ "provinces": [...] }`, each item containing `provinceId` (source ID as text), `province` (display name), `sourceDate` (original source value), and `observationCount`. Include only currently eligible provinces; return an empty array when none qualify and `503` when eligibility cannot be evaluated safely. |
+| `POST /subscriptions` | Accept the configuration shown below; return `202` and `{ "message": "If eligible, further instructions will be sent." }` for valid requests regardless of address state or email-specific suppression. Do not return a token or subscription ID. |
+| `POST /subscriptions/confirm` | Accept `{ "token": "..." }`; return `204` after successful explicit confirmation. Return a generic `400` for an invalid, expired, or already used token, without exposing email or configuration details. |
+| `POST /subscriptions/cancel` | Accept `{ "token": "..." }`; return `204` for valid, invalid, expired, or already used tokens of valid syntax, without disclosing subscription status. If safe cancellation cannot be guaranteed due to concurrent dispatch, return `503` so the user can retry. |
+
+Example creation request (the scope objects may independently be `null`, but not both):
+
+```json
+{
+  "email": "user@example.com",
+  "national": { "mode": "threshold", "targetPrice": "1.2500" },
+  "provincial": { "provinceId": "1", "mode": "periodic", "frequency": "weekly" }
+}
+```
+
+For either scope, `mode: "threshold"` requires only `targetPrice` as a positive decimal string with at most four fractional digits; `mode: "periodic"` requires only `frequency`, either `daily` or `weekly`. `provincial` also requires `provinceId`. Normalize the email by trimming and lowercasing it consistently, using the existing conservative mailbox syntax; do not remove dots or plus tags. Validate eligibility again in the backend at submission. Syntactically invalid bodies or ineligible provinces return `400` with field-level errors that reveal no email state. A system-wide unavailable service returns `503`, independent of address state.
+
+Confirmation and cancellation links target frontend pages. Put the bearer token in the URL fragment rather than the path or query, so it is not sent in HTTP requests or referrers; this must work with the existing hash routing. Remove the token from the browser address/history immediately after reading it, keep it only in memory, and submit it in the POST body after explicit user action. Do not load third-party scripts or resources on these pages; use `Referrer-Policy: no-referrer`. Do not expose token-bearing URLs or POST bodies to access logs, analytics, or error reports.
+
+### Abuse protection
+
+Use shared, atomic, persistent rate-limit state across API instances. Initially limit creation submissions to **10 per IP per hour** and **3 per normalized email per hour**; count all valid creation attempts, including requests for active addresses. If the IP limit is exceeded, return `429` with `Retry-After`; if the email limit is exceeded, return the same generic `202` without changing pending state or sending a message. Rate limits must not disclose email status.
+
+Limit confirmation and cancellation POSTs independently to **20 per IP per hour per endpoint**, returning `429` with `Retry-After` when exceeded. Do not rate-limit a recipient's ordinary price emails with these submission limits. Derive the client IP only through explicitly configured trusted proxies; do not trust arbitrary forwarded headers. Fail closed with `503` if shared rate-limit state is unavailable. Limits are operational defaults, configurable without changing the product contract; record aggregate throttling without recording raw email addresses, tokens, or request bodies.
+
+### Source time zone verification
+
+The [official operation reference](https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/help/operations/PreciosEESSTerrestresFiltroProducto) describes `Fecha` as an `xs:string` and does not specify its time zone. This is insufficient evidence to assume UTC or `Europe/Madrid`. Obtain authoritative confirmation from the source operator or documentation, record the evidence and verified IANA zone, and test ambiguous and nonexistent daylight-saving timestamps before enabling age-dependent subscription behavior. Observed timestamps or ingestion times alone do not establish the zone.
+
+A source publication was observed at 23:28 Spanish peninsular winter time (22:28 UTC). Assume that publication remains at 22:28 UTC year-round, corresponding to 00:28 peninsular summer time, although summer behavior has not been observed. This working assumption informs scheduling but does not establish the time zone of `Fecha`.
 
 ## Acceptance scenarios
 
@@ -76,3 +123,6 @@ Keep the existing safety requirements: durable ingestion signals, duplicate prev
 - A failed or missing ingestion does not prevent a due summary; scheduler recovery sends no backlog of missed updates.
 - A province that ages out is unavailable for new provincial subscriptions, but an existing preference is preserved and can resume when qualifying data returns.
 - Qualifying notifications that coincide are grouped, and uncertain SMTP outcomes are not automatically retried.
+- Rejected messages are recorded as failures and are not retried for the same event or summary period; a new eligible period can send.
+- Resolved attempt details are deleted after 90 days without enabling duplicate sends; unresolved attempts remain until reviewed.
+- A duplicate or throttled creation request never reveals whether the address is active, and an email-specific throttle does not invalidate an existing pending link.

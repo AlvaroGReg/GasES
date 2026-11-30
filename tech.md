@@ -47,7 +47,9 @@ The Geoportal indicates that its current response is updated every half hour. Th
 
 ### Scheduling
 
-Railway cron runs the worker once every 24 hours at **23:24 UTC**, using the expression `24 23 * * *`. This time was selected because the first observed response with changed station prices was retrieved at 23:24 UTC (snapshot 27, compared with snapshot 26). UTC remains constant year-round; local time in Spain changes with daylight saving time. Each run must finish before the next scheduled execution.
+Railway cron runs the worker once every 24 hours at **23:24 UTC**, using the expression `24 23 * * *`. A source update was observed at **23:28 Spanish peninsular winter time**, equivalent to **22:28 UTC**. The working assumption is that publication remains at 22:28 UTC year-round, which would be 00:28 peninsular summer time; this summer behavior has not been observed. The worker therefore runs 56 minutes after the assumed publication time, without changing its UTC schedule. An earlier changed response was retrieved at 23:24 UTC (snapshot 27, compared with snapshot 26); retrieval time alone does not establish the exact publication time. Each run must finish before the next scheduled execution.
+
+The assumed publication schedule does not verify the time zone used in the source `Fecha` field. That separate verification remains required for age-dependent alert and provincial-eligibility behavior.
 
 One query is shared by all users. The API and frontend read persisted data instead of querying the Geoportal for each request or user.
 
@@ -74,7 +76,9 @@ Newly updated references at or below their selected thresholds can trigger on ev
 
 One configuration per email may be active after confirmation. A cancellation link deactivates the configuration; retain the inactive record without an automatic time limit. The current disabled-by-default implementation predates this design and must be adapted before activation.
 
-Persist scheduling and notification state across process restarts. Avoid duplicate emails on retries or concurrent runs; record send outcomes and do not present failures as sent. Do not automatically retry an outcome where SMTP acceptance is uncertain. Do not impose an application-level hourly quota or batch size. Retry timing for definite SMTP rejection remains pending.
+Persist scheduling and notification state across process restarts. Avoid duplicate emails on retries or concurrent runs; record send outcomes and do not present failures as sent. Do not automatically retry the same message after rejection or uncertain SMTP acceptance; future eligible events and periods may generate new messages. Do not impose an application-level sending quota or batch size. Subscription endpoint abuse limits are specified separately in the Subscriptions SDD.
+
+Delete resolved notification-attempt details 90 days after resolution while preserving minimal deduplication and scheduling state; retain unresolved attempts until reviewed. Inactive subscriptions remain retained without an automatic time limit.
 
 ### Email transport and IONOS access
 
@@ -141,7 +145,7 @@ Store amounts with suitable decimal precision. Round calculated backend values t
 
 ## API and testing
 
-The API must allow clients to retrieve backend-calculated national and provincial references, daily chronological history for 1-year, 6-month, 3-month, and 1-month ranges, recent station observations, and their provenance dates, as well as create, confirm, and cancel subscriptions. The API owns all average and history calculations; the frontend only formats values and renders map comparisons and chart points. Logical data requirements and calculation semantics are described in the [Frontend SDD](specs/frontend/sdd.md); subscription behavior is in the [Subscriptions SDD](specs/subscriptions/sdd.md). Concrete routes, response envelopes, and token lifecycle remain to be defined.
+The API must allow clients to retrieve backend-calculated national and provincial references, daily chronological history for 1-year, 6-month, 3-month, and 1-month ranges, recent station observations, and their provenance dates, as well as create, confirm, and cancel subscriptions. The API owns all average and history calculations; the frontend only formats values and renders map comparisons and chart points. Logical data requirements and calculation semantics are described in the [Frontend SDD](specs/frontend/sdd.md); subscription behavior, target routes, response envelopes, and token lifecycle are in the [Subscriptions SDD](specs/subscriptions/sdd.md).
 
 Keep the Geoportal adapter separate from calculations and alert logic. In particular, test average calculations with partial or invalid data, retention of provincial dates, provincial eligibility, independent modes, threshold evaluation, periodic scheduling, confirmation, cancellation, grouping, and source or sending failures. Verify that cron is configured for 23:24 UTC (`24 23 * * *`).
 
@@ -157,7 +161,5 @@ Keep the Geoportal adapter separate from calculations and alert logic. In partic
 - Verify the backend outbox consumer and its recovery and concurrency coordination, including cancellation races and duplicate prevention.
 - Establish the source timestamp's time zone from authoritative evidence before enabling dispatch. The source timestamp itself does not specify a zone.
 - Configure and authenticate the project-scoped IONOS Hosting MCP by providing `IONOS_HOSTING_MCP_TOKEN` through the local agent environment. The project config is present; the token is not. Use the MCP to inspect DNS before any changes.
-- Alert retry timing, recovery, and partial-failure handling, excluding automatic retries of uncertain SMTP outcomes.
-- Concrete API contracts, input validation details, and operational abuse limits.
-- Notification history retention policy and cancellation mechanism.
+- Implement and verify the subscription API contract, shared abuse protection, and no-same-message-retry policy described in the Subscriptions SDD.
 - PostgreSQL access technology and frontend tooling beyond React/Vite and `d3-geo` for the provincial map.

@@ -10,7 +10,7 @@ Run the worker locally to verify that it can retrieve the current gas oil C pric
 
 This specification covers local development behavior only. The worker periodically requests the current-price endpoint for product `7` and prints the complete JSON response. It does not calculate or persist prices, evaluate alerts, or send notifications.
 
-The production worker will query the current-price endpoint once every 24 hours at 23:24 UTC (`24 23 * * *`) through Railway cron. This time was selected because the first observed changed response was retrieved at 23:24 UTC. The local polling behavior in this specification is for development only.
+The production worker will query the current-price endpoint once every 24 hours at 23:24 UTC (`24 23 * * *`) through Railway cron. A source update was observed at 22:28 UTC in winter; the working assumption that this UTC publication time remains unchanged in summer has not been verified. The local polling behavior in this specification is for development only.
 
 ## Data source
 
