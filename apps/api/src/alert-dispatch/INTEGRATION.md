@@ -1,5 +1,12 @@
 # Alert dispatch integration contract
 
+This document describes the **current experimental implementation**, not the
+agreed target product behavior. Its seven-day cooldown and subscription model
+are superseded by the [Subscriptions SDD](../../../../specs/subscriptions/sdd.md).
+The consumer, storage, and API must be adapted to that design before enabling
+real subscriptions. References below to the cooldown document existing code,
+not a requirement to retain it.
+
 The API wires the consumer and initializes its schema, but dispatch and new
 subscriptions are disabled by default. `schema.sql` describes the tables; do
 not apply it blindly to an initialized database. All dispatch instances must
@@ -41,13 +48,13 @@ snapshots can exist when a pending signal is processed. A retained province
 can be included in a message but cannot trigger on its own. Values must use
 backend four-decimal calculations, not frontend display rounding.
 
-`eligibleSubscriptions` must select active subscriptions, use one consistently
+In the current implementation, `eligibleSubscriptions` selects active subscriptions, uses one consistently
 normalized email identity, and exclude addresses with accepted notifications
 less than seven days ago or unresolved `reserved`/`uncertain` attempts *before*
-evaluating conditions. It must group all subscriptions for an address.
+evaluating conditions. It groups all subscriptions for an address.
 Cancellation and subscription edits must be coordinated with dispatch so the
 adapter sees current active subscriptions at send time. The store repeats the
-cooldown and unresolved checks when reserving, under the global dispatcher
+legacy cooldown and unresolved checks when reserving, under the global dispatcher
 lock; other writers must honor that lock too.
 
 The transport returns `accepted` only upon definite SMTP acceptance, `rejected`

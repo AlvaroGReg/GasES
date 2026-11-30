@@ -64,29 +64,17 @@ Station identity is ignored when calculating averages; stations are not speciall
 
 The map's latest provincial reference uses the province's latest snapshot containing valid prices, regardless of age; the frontend fades older provincial data toward gray based on the snapshot's source date. The national average separately excludes provincial snapshots older than one calendar month. The selected-province detail shows the individual valid station prices from the same snapshot as the average. These are backend read/calculation semantics; the frontend displays the values and dates supplied by the API without recalculating them.
 
-If a query fails, its response is unexpected, or it contains no valid data, do not replace the last valid value with an empty one or assign it a new date. Do not generate alerts from failed queries or old data. Validate source responses and dates before treating a snapshot as eligible for alerts; reject source data older than 48 hours or dated in the future.
+If a query fails, its response is unexpected, or it contains no valid data, do not replace the last valid value with an empty one or assign it a new date. Do not generate threshold alerts from failed queries or old data; periodic updates may report a dated, clearly stale reference. Validate source responses and dates before treating a snapshot as eligible for threshold alerts; reject source data older than 48 hours or dated in the future.
 
 ## Subscriptions and alerts
 
-Each subscription associates an email address, a province, and a target price in €/litre. The email address identifies the user for notification frequency limits.
+The target product behavior is specified in the [Subscriptions SDD](specs/subscriptions/sdd.md). An email-confirmed configuration chooses national and/or one eligible province, with a threshold or daily/weekly update independently per selected scope. Only provinces with a valid reference less than 30 days old by source date are eligible for new provincial subscriptions; recency does not establish representativeness.
 
-An eligible subscription meets its condition when a **newly updated** reference is less than or equal to the target:
+Newly updated references at or below their selected thresholds can trigger on every valid update after confirmation. Daily and weekly updates are not threshold-dependent. Group notifications that coincide; there is no global seven-day cooldown. A backend summary scheduler runs at 00:00 UTC independently of ingestion success, with cadence and catch-up semantics defined in the SDD. Periodic updates can report an old reference with its actual date and a stale indication, or indicate unavailability. Old data and historical imports cannot trigger a threshold alert. Include available references and dates, explain coverage, and remind recipients to contact their distributor.
 
-- A new national average can trigger an alert even if the province has not received new data.
-- A provincial average can trigger an alert when new valid data for that province is received, even if the prices match the previous values.
-- A provincial average retained from an earlier query does not trigger an alert on its own. It may be included in the email with its own date; if it has never existed, state that provincial data is unavailable.
+One configuration per email may be active after confirmation. A cancellation link deactivates the configuration; retain the inactive record without an automatic time limit. The current disabled-by-default implementation predates this design and must be adapted before activation.
 
-The email includes both available references, their dates, and a reminder to contact the distributor. It must not present an average as a guaranteed delivery price.
-
-### Frequency and cancellation
-
-- Send at most **one email per address every seven days**, grouping alerts that qualify at send time.
-- Do not impose an application-level hourly quota or batch size. Send all notifications that qualify and rely on IONOS to notify the account owner if its sending limit is reached. If SMTP rejects or defers messages because a provider limit has been reached, record the failed outcomes and handle them under the notification retry policy; do not mark them as sent.
-- Do not evaluate that address's alerts during the waiting period. When it ends, evaluate again when new valid data arrives; if a condition is still met, another email may be sent.
-- Frequency is fixed initially; configurable frequency is out of scope for the first release.
-- Create and cancel subscriptions through the API from the frontend. Cancellation deactivates the alert; retain the inactive subscription without an automatic time limit.
-
-Persist the state needed to enforce the email limit across process restarts. Design execution to avoid duplicate emails on retries or concurrent runs; record send outcomes and ensure failed notifications are not presented as sent. Do not automatically retry an outcome where SMTP acceptance is uncertain; prioritize duplicate prevention. Other retry details remain pending.
+Persist scheduling and notification state across process restarts. Avoid duplicate emails on retries or concurrent runs; record send outcomes and do not present failures as sent. Do not automatically retry an outcome where SMTP acceptance is uncertain. Do not impose an application-level hourly quota or batch size. Retry timing for definite SMTP rejection remains pending.
 
 ### Email transport and IONOS access
 
@@ -108,8 +96,8 @@ The PostgreSQL ORM or client has not yet been decided. At minimum, the model mus
 | --- | --- |
 | Query | Outcome, query time, and source date when available. |
 | Average | National or provincial scope, price, observation count, source query, and its own retrieval date. |
-| Subscription | Email, province, target price, and a status that allows cancelled subscriptions to be excluded from active alerts. |
-| Notification | Email, send time and outcome, included alerts, and enough information to enforce the seven-day wait. |
+| Subscription | Email, confirmation and cancellation status, selected scopes, optional province, and independent threshold or periodic settings for each selected scope. |
+| Notification | Email, send time and outcome, included alerts, and enough scheduling and dispatch state to prevent duplicates and honor selected cadences. |
 | Station observation | Snapshot, station identity, province, source fields, parsed price, and query/source dates. |
 
 ### Geoportal snapshot and station-observation tables
@@ -153,9 +141,9 @@ Store amounts with suitable decimal precision. Round calculated backend values t
 
 ## API and testing
 
-The API must allow clients to retrieve backend-calculated national and provincial references, daily chronological history for 1-year, 6-month, 3-month, and 1-month ranges, recent station observations, and their provenance dates, as well as create or cancel subscriptions. The API owns all average and history calculations; the frontend only formats values and renders map comparisons and chart points. Logical data requirements and calculation semantics are described in the [Frontend SDD](specs/frontend/sdd.md). Concrete routes, response envelopes, and subscription identification and cancellation mechanisms remain to be defined during API contract design.
+The API must allow clients to retrieve backend-calculated national and provincial references, daily chronological history for 1-year, 6-month, 3-month, and 1-month ranges, recent station observations, and their provenance dates, as well as create, confirm, and cancel subscriptions. The API owns all average and history calculations; the frontend only formats values and renders map comparisons and chart points. Logical data requirements and calculation semantics are described in the [Frontend SDD](specs/frontend/sdd.md); subscription behavior is in the [Subscriptions SDD](specs/subscriptions/sdd.md). Concrete routes, response envelopes, and token lifecycle remain to be defined.
 
-Keep the Geoportal adapter separate from calculations and alert logic. In particular, test average calculations with partial or invalid data, retention of provincial dates, evaluation based on new references, the weekly email limit, grouping, and source or sending failures. Verify that cron is configured for 23:24 UTC (`24 23 * * *`).
+Keep the Geoportal adapter separate from calculations and alert logic. In particular, test average calculations with partial or invalid data, retention of provincial dates, provincial eligibility, independent modes, threshold evaluation, periodic scheduling, confirmation, cancellation, grouping, and source or sending failures. Verify that cron is configured for 23:24 UTC (`24 23 * * *`).
 
 ## Deployment
 
@@ -170,6 +158,6 @@ Keep the Geoportal adapter separate from calculations and alert logic. In partic
 - Establish the source timestamp's time zone from authoritative evidence before enabling dispatch. The source timestamp itself does not specify a zone.
 - Configure and authenticate the project-scoped IONOS Hosting MCP by providing `IONOS_HOSTING_MCP_TOKEN` through the local agent environment. The project config is present; the token is not. Use the MCP to inspect DNS before any changes.
 - Alert retry timing, recovery, and partial-failure handling, excluding automatic retries of uncertain SMTP outcomes.
-- API contracts, input validation, email normalization, and subscription management mechanisms.
+- Concrete API contracts, input validation details, and operational abuse limits.
 - Notification history retention policy and cancellation mechanism.
 - PostgreSQL access technology and frontend tooling beyond React/Vite and `d3-geo` for the provincial map.

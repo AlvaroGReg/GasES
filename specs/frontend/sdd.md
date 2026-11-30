@@ -15,7 +15,7 @@ Describe the full GasEs frontend: its shared shell, navigation, theme preference
 - Define the price-data contract the frontend consumes from the API, including derived references, history, and recent station observations.
 - Document current API integration status and any remaining placeholders.
 
-Subscription creation and cancellation are part of the product scope but are deferred to the final project phase. Until that phase, the Home page keeps a coming-soon alert callout and has no subscription form or management view.
+The target subscription flow is specified in the [Subscriptions SDD](../subscriptions/sdd.md). It adds a dedicated creation page, email confirmation, and link-based cancellation. The current frontend still has a coming-soon callout and does not implement that flow.
 
 ## Frontend structure
 
@@ -60,9 +60,9 @@ The app supports these hash routes:
 | Information | `#/informacion` | No |
 | About us | `#/sobre` | No |
 
-The footer provides in-app links. The app also responds to browser back and forward navigation. Selecting an in-app link replaces the page content without a full page reload. The brand link returns to Home. The header's **Create alert** action points to the Home alert banner, which is currently marked as coming soon.
+The target design also includes a dedicated subscription-creation page; its route remains to be defined. The footer provides in-app links. The app also responds to browser back and forward navigation. Selecting an in-app link replaces the page content without a full page reload. The brand link returns to Home. The header's **Create alert** action will open the subscription page; currently it points to the Home alert banner, which is marked as coming soon.
 
-The shared header and footer appear on all three views.
+The shared header and footer appear on the existing views and the planned subscription page.
 
 The header places the flag-only language selector beside the theme toggle. Activating it opens the available language flags; each choice has an accessible localized name and the selected locale is saved in local storage.
 
@@ -84,7 +84,7 @@ Render the observatory in this order:
 1. **National average:** Show the national price in €/litre, the number of contributing provinces, the underlying station-observation count, and the source-data date range. Explain that it is an average of prices published by land-based stations, not a home-delivery quote.
 2. **National price history:** Show the national daily history, with 1-year, 6-month, 3-month, and 1-month selectors. The map selection does not change this chart. Keep missing observations as gaps and do not imply interpolation or a new retrieval.
 3. **Latest observations:** Show station and province where available, published price, and the source-data date. Identify these as station prices, not delivery quotes. Do not show a separate retrieval-time column.
-4. **Alert callout:** The current page presents a coming-soon callout for email alerts. It does not yet provide a subscription form.
+4. **Alert callout:** Link to the dedicated subscription page. The current implementation instead presents a coming-soon callout and does not yet provide a subscription form.
 5. **Provincial map:** Show province boundaries and allow selecting a province. Show each province's latest valid average, its source and retrieval dates, and its valid station observation count. If a province has no data, state that without inventing a value or date. The map is a latest-reference view and does not filter or otherwise affect the national price history.
 
 #### Data contract and calculation ownership
@@ -140,6 +140,12 @@ The page projects the local GeoJSON with `d3-geo` and renders SVG province paths
 
 The color calculation is implemented for use when price data is supplied: below the national average is green, above it is red, and equal is white; intensity increases with the price difference and saturates at €0.25/litre. Provincial color contrast fades linearly toward gray over 90 days. Provinces without a reference are rendered in the no-data gray. Since all price arrays are empty, the colored-price behavior is not currently visible with production values.
 
+### Subscription creation (planned)
+
+Provide a dedicated page linked from the header and Home callout. Collect an email and let users select the national reference, one eligible provincial reference, or both. For each selected scope, let them independently choose a threshold in €/litre or a daily/weekly update. National-only subscriptions do not require a province.
+
+Offer only provinces with a valid reference less than 30 days old by source date, using the API's eligibility result; the backend also validates the selection. Explain that coverage is limited, data recency does not guarantee representativeness, and station prices are not home-delivery quotes. Show clear validation, loading, error, and success states and explain that the email must be confirmed before activation. The [Subscriptions SDD](../subscriptions/sdd.md) defines the full behavior, including cancellation and stale data.
+
 ### Information (`#/informacion`)
 
 Identify the Fuel Geoportal's public API, published by Spain's Ministry for the Ecological Transition and the Demographic Challenge, as the source of gas oil C prices from land-based stations. Link to the API documentation and state that these prices are not home-delivery quotes. Credit the Click That ’Hood province-boundary GeoJSON here and state its copyright and MIT license, linking to the license.
@@ -170,4 +176,4 @@ Introduce GasEs as a project to make public gas oil C prices easier to consult a
 ## Open questions
 
 - Verify and record the boundary GeoJSON's original data source, applicable license, and attribution requirements before adding it to the repository. The preferred implementation is to bundle the reviewed asset locally.
-- Should the Create alert action become a form or link to a separate subscription flow, and what are the alert management routes?
+- What route and API contracts should the subscription creation, confirmation, and cancellation flow use?

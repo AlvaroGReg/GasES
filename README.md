@@ -24,7 +24,10 @@ PostgreSQL event and the API contains a consumer, but the end-to-end recovery
 and concurrency guarantees still require verification. Subscription creation
 and dispatch are disabled by default; do not enable them for real subscribers.
 No actual delivery has been tested. A source timestamp time zone must be
-verified before dispatch.
+verified before dispatch. The existing experimental subscription API and
+dispatcher implement an older model, including a seven-day cooldown; they do
+not implement the agreed [subscription design](specs/subscriptions/sdd.md)
+and must be adapted before activation.
 
 - Frontend: <http://localhost:5173>
 - API health check: <http://localhost:3000/health>
@@ -43,10 +46,10 @@ The PostgreSQL data is stored in the `postgres_data` Docker volume. On startup, 
 - `GET /prices/latest` for provincial averages from each province's latest valid snapshot and a national average that includes only provinces with a snapshot from the last calendar month.
 - `GET /prices/history?period=1y` for national history. Supported periods are `1y`, `6m`, `3m`, and `1m`; add `provinceId=<Geoportal ID>` for a provincial series.
 - `GET /prices/observations?limit=20` for a bounded list of station prices from the latest current-price snapshot (limit 1–100).
-- `POST /subscriptions` (disabled by default): accepts `email`, `provinceId`,
+- Experimental legacy `POST /subscriptions` (disabled by default): accepts `email`, `provinceId`,
   and `targetPrice` strings and returns a one-time cancellation token. Preserve
   the token securely; the server stores only its hash.
-- `POST /subscriptions/cancel`: accepts `cancellationToken` in the request body
+- Experimental legacy `POST /subscriptions/cancel`: accepts `cancellationToken` in the request body
   and deactivates the subscription without deleting its record. A 204 response
   does not reveal whether a token exists. If dispatch or an unresolved
   reservation prevents safe cancellation, it returns 503 and must be retried.
