@@ -26,7 +26,7 @@ The current API has an experimental, disabled-by-default subscription and dispat
 
 ## Provincial availability and coverage
 
-Offer provincial subscriptions only for provinces whose latest valid provincial reference has a source date less than 30 days old. The boundary is exclusive: exactly 30 days old is not eligible. Calculate age from the source timestamp, not from retrieval or historical import time; future dates are not recent. Interpret source timestamps only in the independently verified source time zone, not a guessed zone. Eligibility must fail closed if the source instant cannot be interpreted unambiguously. Identify provinces using their Geoportal ID as text, not a name or postal code. The API must enforce the same rule as the form.
+Offer provincial subscriptions only for provinces whose latest valid provincial reference has a source calendar date less than 30 calendar days old. Compare the date portion with today's UTC calendar date: today through 29 calendar days ago are eligible; a date 30 days ago or in the future is not. Do not interpret the source time or assign it a time zone for this comparison. Use the source date, not retrieval or historical import time, and fail closed for malformed dates. Identify provinces using their Geoportal ID as text, not a name or postal code. The API must enforce the same rule as the form.
 
 Explain that only provinces with recent data can be selected, and that coverage is limited and uneven. A recent reference does not establish that the available station sample is reliable or representative. Prices come from land-based stations and are not home-delivery quotes. Show the date and observation count where available. Do not invent values for provinces without data.
 
@@ -36,7 +36,7 @@ If an active configuration's province later ceases to qualify, preserve its pref
 
 For each threshold scope, evaluate a newly updated reference against that scope's own target. A newly updated national or eligible provincial average at or below its target qualifies, even if the previous value was also at or below it; a threshold crossing is not required. A retained provincial reference does not trigger by itself. A new national reference can trigger independently of provincial updates.
 
-Evaluate calculations using backend values, not two-decimal display prices. Historical backfill, failed queries, and invalid, future-dated, or more-than-48-hour-old source data must not trigger threshold notifications. The source timestamp's time zone must be independently verified before enabling dispatch.
+Evaluate calculations using backend values, not two-decimal display prices. Historical backfill, failed queries, and invalid live data must not trigger threshold notifications. Discard ingestion signals more than 48 hours after their creation or dated in the future. This limit concerns our own signal creation time, not the source timestamp; preserve the latter for provenance without guessing its time zone. Provincial threshold triggers additionally require the provincial calendar-date eligibility described above.
 
 Do not apply the former global seven-day cooldown: send qualifying threshold alerts on each eligible new update. Group threshold alerts and periodic updates that coincide at send time into one email for the address. An uncertain SMTP acceptance must not be automatically retried.
 
@@ -68,7 +68,7 @@ Identify the selected scopes and the reason for each included alert or update. I
 
 The header action and Home callout lead to a dedicated subscription page. The form collects the email, scopes, the eligible province when needed, and each scope's mode and corresponding target or cadence. It explains coverage limitations and the confirmation requirement. Handle validation, loading, error, and success states; communicate that confirmation is required. User-facing copy follows the existing localization requirements.
 
-The backend owns eligibility validation, active-email uniqueness, confirmation and cancellation, reference evaluation, periodic scheduling, dispatch, and persistent notification state. It must enforce the rules even when a client bypasses the form. Coordinate cancellation and sending to avoid dispatching a configuration after cancellation is confirmed. Until the source time zone is verified, do not guess it or enable subscription behavior that depends on source age.
+The backend owns eligibility validation, active-email uniqueness, confirmation and cancellation, reference evaluation, periodic scheduling, dispatch, and persistent notification state. It must enforce the rules even when a client bypasses the form. Coordinate cancellation and sending to avoid dispatching a configuration after cancellation is confirmed. Provincial eligibility uses calendar dates without a source time zone; the 48-hour dispatch check uses the creation time of our ingestion signal.
 
 Keep the existing safety requirements: durable ingestion signals, duplicate prevention and concurrency coordination, SMTP outcome recording, no automatic retry when acceptance is uncertain, verified backup and restore, and verified SMTP delivery before real subscriptions are enabled. See [Technical Architecture](../../tech.md).
 
@@ -103,21 +103,16 @@ Use shared, atomic, persistent rate-limit state across API instances. Initially 
 
 Limit confirmation and cancellation POSTs independently to **20 per IP per hour per endpoint**, returning `429` with `Retry-After` when exceeded. Do not rate-limit a recipient's ordinary price emails with these submission limits. Derive the client IP only through explicitly configured trusted proxies; do not trust arbitrary forwarded headers. Fail closed with `503` if shared rate-limit state is unavailable. Limits are operational defaults, configurable without changing the product contract; record aggregate throttling without recording raw email addresses, tokens, or request bodies.
 
-### Source time zone verification
-
-The [official operation reference](https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/help/operations/PreciosEESSTerrestresFiltroProducto) describes `Fecha` as an `xs:string` and does not specify its time zone. This is insufficient evidence to assume UTC or `Europe/Madrid`. Obtain authoritative confirmation from the source operator or documentation, record the evidence and verified IANA zone, and test ambiguous and nonexistent daylight-saving timestamps before enabling age-dependent subscription behavior. Observed timestamps or ingestion times alone do not establish the zone.
-
-A source publication was observed at 23:28 Spanish peninsular winter time (22:28 UTC). Assume that publication remains at 22:28 UTC year-round, corresponding to 00:28 peninsular summer time, although summer behavior has not been observed. This working assumption informs scheduling but does not establish the time zone of `Fecha`.
-
 ## Acceptance scenarios
 
 - A national-only subscription requires no province; a provincial-only subscription requires one eligible province.
-- A valid reference less than 30 days old can make a province selectable; importing an old reference today cannot.
+- A valid reference dated today through 29 calendar days ago can make a province selectable; one dated 30 days ago or in the future cannot, and importing an old reference today does not change that.
 - Independent national and provincial modes can be selected in the same configuration.
 - No price email is sent before confirmation; cancelling deactivates the whole configuration.
 - Confirmation and cancellation require explicit actions; merely opening either link changes no subscription state.
 - A threshold already met at confirmation does not send immediately; a subsequent eligible update can trigger it.
 - A newly updated threshold reference at the target qualifies, and another valid update still below the target can qualify again without waiting seven days.
+- A valid live ingestion signal can trigger a national threshold even if its source timestamp is old; a signal created over 48 hours ago or in the future cannot trigger. Historical imports never create signals.
 - A retained old provincial reference cannot trigger an alert; a national threshold can trigger without a new provincial reference.
 - Daily and weekly updates include the latest available reference even if unchanged, with its actual date and an appropriate stale or unavailable indication.
 - A failed or missing ingestion does not prevent a due summary; scheduler recovery sends no backlog of missed updates.

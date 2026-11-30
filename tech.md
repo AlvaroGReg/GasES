@@ -49,7 +49,7 @@ The Geoportal indicates that its current response is updated every half hour. Th
 
 Railway cron runs the worker once every 24 hours at **23:24 UTC**, using the expression `24 23 * * *`. A source update was observed at **23:28 Spanish peninsular winter time**, equivalent to **22:28 UTC**. The working assumption is that publication remains at 22:28 UTC year-round, which would be 00:28 peninsular summer time; this summer behavior has not been observed. The worker therefore runs 56 minutes after the assumed publication time, without changing its UTC schedule. An earlier changed response was retrieved at 23:24 UTC (snapshot 27, compared with snapshot 26); retrieval time alone does not establish the exact publication time. Each run must finish before the next scheduled execution.
 
-The assumed publication schedule does not verify the time zone used in the source `Fecha` field. That separate verification remains required for age-dependent alert and provincial-eligibility behavior.
+Provincial eligibility compares calendar dates; the 48-hour dispatch limit uses our ingestion signal's creation time.
 
 One query is shared by all users. The API and frontend read persisted data instead of querying the Geoportal for each request or user.
 
@@ -66,13 +66,13 @@ Station identity is ignored when calculating averages; stations are not speciall
 
 The map's latest provincial reference uses the province's latest snapshot containing valid prices, regardless of age; the frontend fades older provincial data toward gray based on the snapshot's source date. The national average separately excludes provincial snapshots older than one calendar month. The selected-province detail shows the individual valid station prices from the same snapshot as the average. These are backend read/calculation semantics; the frontend displays the values and dates supplied by the API without recalculating them.
 
-If a query fails, its response is unexpected, or it contains no valid data, do not replace the last valid value with an empty one or assign it a new date. Do not generate threshold alerts from failed queries or old data; periodic updates may report a dated, clearly stale reference. Validate source responses and dates before treating a snapshot as eligible for threshold alerts; reject source data older than 48 hours or dated in the future.
+If a query fails, its response is unexpected, or it contains no valid data, do not replace the last valid value with an empty one or assign it a new date. Do not generate threshold alerts from failed queries or historical imports; periodic updates may report a dated, clearly stale reference. Validate live responses and reject ingestion signals more than 48 hours old or dated in the future, based on our signal creation time rather than the source timestamp.
 
 ## Subscriptions and alerts
 
-The target product behavior is specified in the [Subscriptions SDD](specs/subscriptions/sdd.md). An email-confirmed configuration chooses national and/or one eligible province, with a threshold or daily/weekly update independently per selected scope. Only provinces with a valid reference less than 30 days old by source date are eligible for new provincial subscriptions; recency does not establish representativeness.
+The target product behavior is specified in the [Subscriptions SDD](specs/subscriptions/sdd.md). An email-confirmed configuration chooses national and/or one eligible province, with a threshold or daily/weekly update independently per selected scope. Only provinces with a valid source calendar date from today through 29 days ago, compared with today's UTC calendar date, are eligible for new provincial subscriptions; recency does not establish representativeness.
 
-Newly updated references at or below their selected thresholds can trigger on every valid update after confirmation. Daily and weekly updates are not threshold-dependent. Group notifications that coincide; there is no global seven-day cooldown. A backend summary scheduler runs at 00:00 UTC independently of ingestion success, with cadence and catch-up semantics defined in the SDD. Periodic updates can report an old reference with its actual date and a stale indication, or indicate unavailability. Old data and historical imports cannot trigger a threshold alert. Include available references and dates, explain coverage, and remind recipients to contact their distributor.
+Newly updated references at or below their selected thresholds can trigger on every valid update after confirmation. Daily and weekly updates are not threshold-dependent. Group notifications that coincide; there is no global seven-day cooldown. A backend summary scheduler runs at 00:00 UTC independently of ingestion success, with cadence and catch-up semantics defined in the SDD. Periodic updates can report an old reference with its actual date and a stale indication, or indicate unavailability. Old ingestion signals and historical imports cannot trigger a threshold alert. Include available references and dates, explain coverage, and remind recipients to contact their distributor.
 
 One configuration per email may be active after confirmation. A cancellation link deactivates the configuration; retain the inactive record without an automatic time limit. The current disabled-by-default implementation predates this design and must be adapted before activation.
 
@@ -159,7 +159,6 @@ Keep the Geoportal adapter separate from calculations and alert logic. In partic
 
 - IONOS SMTP: store credentials as Railway secrets and test TLS connectivity and delivery from the deployed environment before enabling user subscriptions.
 - Verify the backend outbox consumer and its recovery and concurrency coordination, including cancellation races and duplicate prevention.
-- Establish the source timestamp's time zone from authoritative evidence before enabling dispatch. The source timestamp itself does not specify a zone.
 - Configure and authenticate the project-scoped IONOS Hosting MCP by providing `IONOS_HOSTING_MCP_TOKEN` through the local agent environment. The project config is present; the token is not. Use the MCP to inspect DNS before any changes.
 - Implement and verify the subscription API contract, shared abuse protection, and no-same-message-retry policy described in the Subscriptions SDD.
 - PostgreSQL access technology and frontend tooling beyond React/Vite and `d3-geo` for the provincial map.
