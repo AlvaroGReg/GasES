@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "ionos-hosting": {
+        "type": "remote",
+        "url": "https://mcp.ionos.com/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:IONOS_HOSTING_MCP_TOKEN}"
+        }
+      }
+    }
+  }
+}

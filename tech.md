@@ -35,7 +35,7 @@ PostgreSQL provides shared persistence. The package structure and database acces
 | Worker | Retrieve Geoportal responses, perform ingestion-level checks, and persist the complete response and station observations to PostgreSQL. It handles ingestion only; the backend owns derived calculations and alert behavior. |
 | PostgreSQL | Store the data needed for prices, subscriptions, and notification state. |
 
-Deployment will use Docker and Railway, initially with a development environment only. The worker will be a separate Railway cron service: it retrieves and persists source data, completes its job, and exits. The API/backend owns derived price data; calculations are not duplicated in the worker or frontend. Brevo has been selected for transactional email. Account setup, the sender domain, and its DNS configuration will be handled when the project is further along. No message queue is assumed.
+Deployment will use Docker and Railway, initially with a development environment only. The worker will be a separate Railway cron service: it retrieves and persists source data, completes its job, and exits. The API/backend owns derived price data; calculations are not duplicated in the worker or frontend. IONOS mailbox SMTP is the selected initial email transport. A scheduled backend alert-dispatch job will evaluate subscriptions and send notifications after eligible price ingestion; the ingestion worker remains separate. No message queue is assumed.
 
 ## Price retrieval
 
@@ -85,7 +85,14 @@ The email includes both available references, their dates, and a reminder to con
 - Frequency is fixed initially; configurable frequency is out of scope for the first release.
 - Create and cancel subscriptions through the API from the frontend. Cancellation must exclude the alert from active alerts. Whether to physically delete or retain it as inactive, and the retention policy, remain undecided.
 
-Persist the state needed to enforce the email limit across process restarts. Design execution to avoid duplicate emails on retries or concurrent runs; record send outcomes and ensure failed notifications are not presented as sent. Retry details and Brevo guarantees remain pending.
+Persist the state needed to enforce the email limit across process restarts. Design execution to avoid duplicate emails on retries or concurrent runs; record send outcomes and ensure failed notifications are not presented as sent. SMTP retry details and delivery guarantees remain pending.
+
+### Email transport and IONOS access
+
+- Send alert email through the selected IONOS mailbox using authenticated SMTP over TLS. Verify that the mailbox plan permits this use, obtain the exact SMTP hostname/port/security settings from IONOS, check sending limits, and test connectivity from Railway before enabling subscriptions. Do not guess the SMTP endpoint or place mailbox credentials in source control.
+- Keep SMTP configuration in Railway secrets (for example, host, port, username, password, and sender address); settle the exact variable names when implementing the mail adapter. Use `alvarogreg@agreg.es` only after confirming it is an active, permitted sender mailbox.
+- Inspect existing DNS records before making or removing changes; do not remove records based on assumptions or disable mail/web services inadvertently.
+- The project-root `opencode.json` contains the project-scoped IONOS Hosting MCP endpoint for agent use. It reads `IONOS_HOSTING_MCP_TOKEN` from the environment. That token is for OpenCode's IONOS Hosting MCP access only: do not commit it, put it in Railway, or use it as an SMTP credential. The MCP can manage supported IONOS domain/DNS resources, but it does not configure mailboxes or SMTP. Before DNS changes, inspect the current zone and any IONOS service-conflict warnings; never replace MX records blindly.
 
 ## Frontend architecture
 
@@ -152,11 +159,13 @@ Keep the Geoportal adapter separate from calculations and alert logic. In partic
 
 - Railway will initially host only the development environment, with separate web, API, worker, and PostgreSQL services. See the README for their deployment configuration.
 - Use basic PostgreSQL with persistent storage and no backups for now. Historical source data can be queried again, but live snapshots and original retrieval times may be lost. Revisit backups before storing subscriptions or other non-recoverable data.
-- Railway cron starts the worker; the worker does not need a public domain to perform its job. Alert sending will be integrated with Brevo when the pending email configuration is addressed.
+- Railway cron starts the worker; the worker does not need a public domain to perform its job. Alert dispatch must run as a backend scheduled job after successful ingestion and does not depend on an open browser session. Keep it separate from the worker's ingestion responsibility.
 
 ## Pending decisions
 
-- Brevo setup: create/configure the account, obtain a sender domain, authenticate it in DNS (SPF, DKIM, and DMARC), store the API key as a secret, and test sending. This will be addressed when the project is further along.
+- IONOS SMTP: verify mailbox eligibility and sending limits, determine the authoritative SMTP settings, store credentials as Railway secrets, and test TLS connectivity and delivery from the deployed environment.
+- Alert-dispatch scheduling and coordination with successful daily ingestion; prevent duplicate sends on retries/concurrent executions.
+- Configure and authenticate the project-scoped IONOS Hosting MCP by providing `IONOS_HOSTING_MCP_TOKEN` through the local agent environment. The project config is present; the token is not. Use the MCP to inspect DNS before any changes.
 - Alert-specific freshness threshold, retries, recovery, and partial-failure handling.
 - API contracts, input validation, email normalization, and subscription management mechanisms.
 - Alert deletion or deactivation and data and history retention policy.
