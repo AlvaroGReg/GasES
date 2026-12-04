@@ -137,14 +137,6 @@ export class SubscriptionConfigurationRepository {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      const lock = await client.query<{ locked: boolean }>(
-        "SELECT pg_try_advisory_xact_lock(hashtextextended('gases-alert-dispatch-v1', 0)) AS locked",
-      );
-      if (!lock.rows[0]?.locked) throw new CancellationUnavailableError();
-      const reservations = await client.query<{ pending: boolean }>(
-        "SELECT EXISTS (SELECT 1 FROM alert_dispatch_attempts WHERE status = 'reserved') AS pending",
-      );
-      if (reservations.rows[0]?.pending !== false) throw new CancellationUnavailableError();
       const match = await client.query<{ email: string; id: string }>(
         `SELECT c.email, c.id FROM subscription_configurations c
          JOIN subscription_cancellation_tokens t ON t.configuration_id = c.id
@@ -154,7 +146,18 @@ export class SubscriptionConfigurationRepository {
       const email = match.rows[0]?.email;
       let cancelled = false;
       if (email) {
-        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('gases.subscription.email:' || $1, 0))", [email]);
+        const lock = await client.query<{ locked: boolean }>(
+          "SELECT pg_try_advisory_xact_lock(hashtextextended('gases.subscription.email:' || $1, 0)) AS locked", [email],
+        );
+        if (!lock.rows[0]?.locked) throw new CancellationUnavailableError();
+        // A sender may have lost its session lock while SMTP remains in flight.
+        // Its committed reservation remains a barrier for this address.
+        const reservations = await client.query<{ pending: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM alert_dispatch_attempts WHERE email = $1 AND status = 'reserved')
+            OR EXISTS (SELECT 1 FROM subscription_mail_attempts WHERE email = $1 AND outcome = 'reserved') AS pending`,
+          [email],
+        );
+        if (reservations.rows[0]?.pending !== false) throw new CancellationUnavailableError();
         const result = await client.query(
           `UPDATE subscription_configurations SET status = 'inactive', cancelled_at = clock_timestamp(),
              cancellation_token_hash = NULL, confirmation_token_hash = NULL, confirmation_expires_at = NULL

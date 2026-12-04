@@ -8,7 +8,7 @@ export function HomeAlertCallout() {
         <section className="alert-banner" id="alertas">
             <div className="alert-art" aria-hidden="true">↘</div>
             <div><div className="eyebrow">{t('home.alertEyebrow')}</div><h2>{t('home.alertTitle')}</h2><p>{t('home.alertIntro')}</p></div>
-            <span className="coming-soon">{t('home.comingSoon')}</span>
+            <a className="alert-callout-link" href="#/suscripcion">{t('navigation.createAlert')} →</a>
         </section>
     );
 }

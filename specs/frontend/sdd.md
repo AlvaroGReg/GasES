@@ -15,7 +15,7 @@ Describe the full GasEs frontend: its shared shell, navigation, theme preference
 - Define the price-data contract the frontend consumes from the API, including derived references, history, and recent station observations.
 - Document current API integration status and any remaining placeholders.
 
-The target subscription flow is specified in the [Subscriptions SDD](../subscriptions/sdd.md). It adds a dedicated creation page, email confirmation, and link-based cancellation. The current frontend still has a coming-soon callout and does not implement that flow.
+The subscription flow is specified in the [Subscriptions SDD](../subscriptions/sdd.md). The frontend provides creation, email confirmation, and link-based cancellation pages. Actual email delivery remains disabled until the backend is configured and verified.
 
 ## Frontend structure
 
@@ -59,8 +59,11 @@ The app supports these hash routes:
 | Home | `#/inicio` | Yes |
 | Information | `#/informacion` | No |
 | About us | `#/sobre` | No |
+| Create subscription | `#/suscripcion` | No |
+| Confirm subscription | `#/confirmar#token=...` | No |
+| Cancel subscription | `#/cancelar#token=...` | No |
 
-The target design also includes a dedicated subscription-creation page; its route remains to be defined. The footer provides in-app links. The app also responds to browser back and forward navigation. Selecting an in-app link replaces the page content without a full page reload. The brand link returns to Home. The header's **Create alert** action will open the subscription page; currently it points to the Home alert banner, which is marked as coming soon.
+The footer provides in-app links. The app also responds to browser back and forward navigation. Selecting an in-app link replaces the page content without a full page reload. The brand link returns to Home. The header's **Create alert** action opens the subscription page.
 
 The shared header and footer appear on the existing views and the planned subscription page.
 
@@ -84,7 +87,7 @@ Render the observatory in this order:
 1. **National average:** Show the national price in €/litre, the number of contributing provinces, the underlying station-observation count, and the source-data date range. Explain that it is an average of prices published by land-based stations, not a home-delivery quote.
 2. **National price history:** Show the national daily history, with 1-year, 6-month, 3-month, and 1-month selectors. The map selection does not change this chart. Keep missing observations as gaps and do not imply interpolation or a new retrieval.
 3. **Latest observations:** Show station and province where available, published price, and the source-data date. Identify these as station prices, not delivery quotes. Do not show a separate retrieval-time column.
-4. **Alert callout:** Link to the dedicated subscription page. The current implementation instead presents a coming-soon callout and does not yet provide a subscription form.
+4. **Alert callout:** Link to the dedicated subscription page.
 5. **Provincial map:** Show province boundaries and allow selecting a province. Show each province's latest valid average, its source and retrieval dates, and its valid station observation count. If a province has no data, state that without inventing a value or date. The map is a latest-reference view and does not filter or otherwise affect the national price history.
 
 #### Data contract and calculation ownership
@@ -140,7 +143,7 @@ The page projects the local GeoJSON with `d3-geo` and renders SVG province paths
 
 The color calculation is implemented for use when price data is supplied: below the national average is green, above it is red, and equal is white; intensity increases with the price difference and saturates at €0.25/litre. Provincial color contrast fades linearly toward gray over 90 days. Provinces without a reference are rendered in the no-data gray. Since all price arrays are empty, the colored-price behavior is not currently visible with production values.
 
-### Subscription creation (planned)
+### Subscription creation
 
 Provide a dedicated page linked from the header and Home callout. Collect an email and let users select the national reference, one eligible provincial reference, or both. For each selected scope, let them independently choose a threshold in €/litre or a daily/weekly update. National-only subscriptions do not require a province.
 
@@ -176,4 +179,3 @@ Introduce GasEs as a project to make public gas oil C prices easier to consult a
 ## Open questions
 
 - Verify and record the boundary GeoJSON's original data source, applicable license, and attribution requirements before adding it to the repository. The preferred implementation is to bundle the reviewed asset locally.
-- What frontend routes should host the subscription creation, confirmation, and cancellation pages? The target API contract is in the [Subscriptions SDD](../subscriptions/sdd.md).

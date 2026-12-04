@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation, type Locale } from '../i18n';
 import '../styles/pages/content-page.css';
 import '../styles/pages/TokenPage.css';
@@ -10,10 +10,11 @@ export function readTokenRoute(): TokenRoute | null {
     const [path, ...fragment] = window.location.hash.slice(1).split('#');
     const action = path === '/confirmar' ? 'confirm' : path === '/cancelar' ? 'cancel' : null;
     if (!action) return null;
-    const token = new URLSearchParams(fragment.join('#')).get('token') ?? '';
     if (fragment.length) {
         window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}#${path}`);
     }
+    const tokens = new URLSearchParams(fragment.join('#')).getAll('token');
+    const token = tokens.length === 1 ? tokens[0] : '';
     return { action, token };
 }
 
@@ -64,10 +65,12 @@ export function TokenPage({ route }: { route: TokenRoute }) {
     const { locale } = useTranslation();
     const text = copy[locale];
     const [status, setStatus] = useState<'ready' | 'sending' | 'success' | 'invalid' | 'error'>('ready');
+    const submitting = useRef(false);
     const apiUrl = (import.meta.env.VITE_API_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 
     async function submit() {
-        if (!route.token || status === 'sending' || status === 'success') return;
+        if (!route.token || submitting.current || status === 'success') return;
+        submitting.current = true;
         setStatus('sending');
         try {
             const response = await fetch(`${apiUrl}/subscriptions/${route.action}`, {
@@ -80,6 +83,8 @@ export function TokenPage({ route }: { route: TokenRoute }) {
             setStatus(response.status === 204 ? 'success' : response.status === 400 && route.action === 'confirm' ? 'invalid' : 'error');
         } catch {
             setStatus('error');
+        } finally {
+            submitting.current = false;
         }
     }
 

@@ -21,6 +21,7 @@
 :root[data-theme='dark'] .theme-toggle:hover { background: #27342a; border-color: #526858; }
 :root[data-theme='dark'] .language-picker > summary { background: #1b251e; border-color: #344238; }
 :root[data-theme='dark'] .language-picker > summary:hover { background: #27342a; border-color: #526858; }
+:root[data-theme='dark'] .alert-link { color: #101b1c; }
 @media (max-width: 650px) {
   .topbar { height: 70px; }
   .header-actions { gap: 7px; }

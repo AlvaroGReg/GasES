@@ -1,4 +1,5 @@
 import { AlertSnapshot, DispatchData, DispatchEvent, MailTransport, NotificationMessage, Subscription } from './contracts';
+import { Logger } from '@nestjs/common';
 import { DispatchStore } from './store';
 import { isEligibleSourceDate } from '../subscriptions/eligible-provinces';
 
@@ -72,11 +73,13 @@ export class AlertDispatcher {
           if (attemptId === null) continue;
           let outcome: 'accepted' | 'rejected' | 'uncertain' = 'uncertain';
           try {
-            outcome = await this.mail.send(message);
+            const result = await this.mail.send(message);
+            if (result === 'accepted' || result === 'rejected') outcome = result;
           } catch {
             // Treat every unclassified error as possibly accepted.
           }
           await this.store.finishAttempt(attemptId, outcome, this.clock());
+          if (outcome !== 'accepted') Logger.warn(`Alert mail ${outcome}; inspect durable state.`, 'SubscriptionMail');
         }
         await this.store.finishEvent(event.snapshotId, expired ? 'expired' : 'complete');
       }

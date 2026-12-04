@@ -1,0 +1,17 @@
+.subscription-page { max-width: 760px; margin: 0 auto; padding: 48px 0 80px; line-height: 1.6; }
+.subscription-page h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.15; }
+.subscription-page p { max-width: 70ch; }
+.subscription-page form, .subscription-scope { display: grid; gap: 12px; }
+.subscription-page form { margin-top: 32px; }
+.subscription-scope { min-width: 0; border: 1px solid var(--green); border-radius: 10px; padding: 20px; }
+.subscription-scope legend { font-weight: 700; padding: 0 6px; }
+.subscription-scope legend label { display: flex; align-items: center; gap: 8px; }
+.subscription-page input:not([type="checkbox"]), .subscription-page select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 12px; font: inherit; color: inherit; background: transparent; border: 1px solid #78877e; border-radius: 6px; }
+.subscription-page select option { color: #17241b; background: white; }
+.subscription-page input[type="checkbox"] { width: 20px; height: 20px; }
+.subscription-page button { justify-self: start; min-height: 44px; padding: 10px 20px; border: 0; border-radius: 8px; background: var(--green); color: white; font: inherit; font-weight: 700; cursor: pointer; }
+.subscription-page button:disabled { opacity: .6; cursor: wait; }
+:root[data-theme='dark'] .subscription-page button { color: #101b1c; }
+.subscription-page :focus-visible { outline: 3px solid #d48700; outline-offset: 3px; }
+.subscription-error { font-weight: 700; color: #bf403b; }
+.subscription-message { padding: 16px; border: 1px solid var(--green); border-radius: 8px; }

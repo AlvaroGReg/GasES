@@ -1,12 +1,6 @@
 import { BadRequestException, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { Pool } from 'pg';
 
-const DATABASE_URL = process.env.DATABASE_URL;
-
-if (!DATABASE_URL) {
-  throw new Error('DATABASE_URL must be set for the API.');
-}
-
 const SNAPSHOT_DATES = `
   SELECT snapshot.id, snapshot.source_date, snapshot.retrieved_at,
          CASE
@@ -59,13 +53,18 @@ function numericFields<T extends Record<string, unknown>>(row: T, fields: string
 
 @Injectable()
 export class PriceDataService implements OnModuleDestroy {
-  private readonly pool = new Pool({ connectionString: DATABASE_URL });
+  private readonly pool: Pool;
+
+  constructor() {
+    if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL must be set for the API.');
+    this.pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  }
 
   async onModuleDestroy(): Promise<void> {
     await this.pool.end();
   }
 
-  async latest() {
+  async latest(now: Date = new Date()) {
     const result = await this.pool.query<{
       national: {
         price: number;
@@ -96,8 +95,8 @@ export class PriceDataService implements OnModuleDestroy {
        ),
        fresh_provinces AS (
          SELECT * FROM latest_provinces
-         WHERE data_date >= CURRENT_DATE - INTERVAL '1 month'
-            AND data_date <= CURRENT_DATE
+          WHERE data_date >= ($1::timestamptz AT TIME ZONE 'UTC')::date - INTERVAL '1 month'
+             AND data_date <= ($1::timestamptz AT TIME ZONE 'UTC')::date
        ),
        national_average AS (
          SELECT COUNT(*)::INTEGER AS province_count,
@@ -147,14 +146,27 @@ export class PriceDataService implements OnModuleDestroy {
            '[]'::JSONB
          ) AS provinces
        FROM national_average`,
+      [now],
     );
 
-    const calculatedAt = new Date().toISOString();
+    const calculatedAt = now.toISOString();
     const { national, provinces } = result.rows[0];
     return {
       national: national === null ? null : { ...national, calculatedAt },
       provinces,
     };
+  }
+
+  /** Preserve the last calculable national reference if all inputs have aged out. */
+  async latestForSummary(now: Date = new Date()) {
+    const current = await this.latest(now);
+    if (current.national) return current;
+    const today = now.toISOString().slice(0, 10);
+    const lastDate = current.provinces.map((province) => province.dataDate)
+      .filter((date) => date <= today).sort().at(-1);
+    if (!lastDate) return current;
+    const previous = await this.latest(new Date(`${lastDate}T00:00:00.000Z`));
+    return { ...current, national: previous.national };
   }
 
   async history(provinceId: string | undefined, period: string | undefined) {

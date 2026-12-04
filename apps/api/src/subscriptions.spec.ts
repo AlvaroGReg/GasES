@@ -80,12 +80,12 @@ test('creation is gated and cancellation uses a hashed bearer token', async () =
   });
   try {
     delete process.env.SUBSCRIPTIONS_ENABLED;
-    await assert.rejects(service.create({}));
+    await assert.rejects(service.create({}, '127.0.0.1'));
     assert.equal(calls.length, 0);
     process.env.SUBSCRIPTIONS_ENABLED = 'true';
     await assert.rejects(service.create({
       email: 'A@example.com', national: { mode: 'threshold', targetPrice: '1.2345' }, provincial: null,
-    }), /not available/);
+    }, '127.0.0.1'), /not available/);
     assert.equal(calls.length, 0);
     const cancellationToken = 'a'.repeat(43);
     const hash = createHash('sha256').update(cancellationToken).digest('hex');

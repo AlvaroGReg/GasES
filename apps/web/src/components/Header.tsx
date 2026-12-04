@@ -32,7 +32,7 @@ export function Header({ theme, toggleTheme }: HeaderProps) {
                 <span><strong>gas<span>es</span></strong><small>{t('header.observatory')}</small></span>
             </a>
             <div className="header-actions">
-                <a className="alert-link" href="#/inicio#alertas"><span>＋</span> {t('navigation.createAlert')}</a>
+                <a className="alert-link" href="#/suscripcion"><span>＋</span> {t('navigation.createAlert')}</a>
                 <details className="language-picker">
                     <summary aria-label={t('language.select')} title={t('language.select')}>
                         <Flag locale={locale} />

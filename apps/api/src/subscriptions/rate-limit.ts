@@ -21,7 +21,38 @@ export const endpointRateLimitSchema = `
   );
   CREATE INDEX IF NOT EXISTS subscription_endpoint_rate_limits_expiry_idx
     ON subscription_endpoint_rate_limits (window_started_at);
+  CREATE TABLE IF NOT EXISTS subscription_rate_limit_totals (
+    day DATE NOT NULL,
+    category TEXT NOT NULL,
+    throttled BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, category)
+  );
 `;
+
+export type RateLimitConfig = { creationIp: number; creationEmail: number; endpointIp: number };
+
+export function readRateLimitConfig(env: NodeJS.ProcessEnv): RateLimitConfig {
+  const read = (name: string, fallback: number): number => {
+    const value = env[name];
+    if (value === undefined) return fallback;
+    if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) {
+      throw new Error(`${name} must be a positive safe integer`);
+    }
+    return Number(value);
+  };
+  return {
+    creationIp: read('SUBSCRIPTION_RATE_LIMIT_CREATION_IP', 10),
+    creationEmail: read('SUBSCRIPTION_RATE_LIMIT_CREATION_EMAIL', 3),
+    endpointIp: read('SUBSCRIPTION_RATE_LIMIT_ENDPOINT_IP', 20),
+  };
+}
+
+async function recordThrottle(db: Pick<Pool, 'query'> | PoolClient, category: string): Promise<void> {
+  await db.query(`INSERT INTO subscription_rate_limit_totals (day, category, throttled)
+    VALUES ((clock_timestamp() AT TIME ZONE 'UTC')::date, $1, 1)
+    ON CONFLICT (day, category) DO UPDATE
+    SET throttled = subscription_rate_limit_totals.throttled + 1`, [category]);
+}
 
 export type SubscriptionEndpoint = 'confirm' | 'cancel';
 export type EndpointLimitResult =
@@ -66,6 +97,7 @@ export async function checkEndpointLimit(
         (window_started_at + INTERVAL '1 hour' - clock_timestamp()))))::INTEGER AS retry
   `, [key]);
   const count = result.rows[0];
+  if (count.attempts > limit) await recordThrottle(pool, endpoint);
   return count.attempts > limit
     ? { kind: 'ip-limited', retryAfterSeconds: count.retry }
     : { kind: 'allowed' };
@@ -107,7 +139,9 @@ export async function checkCreationLimit(
   pool: Pool,
   ip: string,
   email: string,
+  limits: Pick<RateLimitConfig, 'creationIp' | 'creationEmail'> = { creationIp: 10, creationEmail: 3 },
 ): Promise<CreationLimitResult> {
+  if (![limits.creationIp, limits.creationEmail].every((n) => Number.isSafeInteger(n) && n > 0)) throw new Error('Invalid creation rate limit');
   const client = await pool.connect();
   try {
     // Bounded opportunistic cleanup happens outside the transaction holding counter locks.
@@ -125,11 +159,14 @@ export async function checkCreationLimit(
     // Every transaction takes IP then email row locks, preventing lock-order cycles.
     const ipCount = await increment(client, keyHash('ip', ip));
     const emailCount = await increment(client, keyHash('email', email.trim().toLowerCase()));
+    const category = ipCount.attempts > limits.creationIp ? 'creation-ip' :
+      emailCount.attempts > limits.creationEmail ? 'creation-email' : null;
+    if (category) await recordThrottle(client, category);
     await client.query('COMMIT');
-    if (ipCount.attempts > 10) {
+    if (ipCount.attempts > limits.creationIp) {
       return { kind: 'ip-limited', retryAfterSeconds: ipCount.retry };
     }
-    if (emailCount.attempts > 3) return { kind: 'email-limited' };
+    if (emailCount.attempts > limits.creationEmail) return { kind: 'email-limited' };
     return { kind: 'allowed' };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);

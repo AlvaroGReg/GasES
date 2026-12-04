@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
 import { SubscriptionConfigurationInput } from './configuration-repository';
 
@@ -94,6 +95,7 @@ export class PostgresConfirmationReservation implements ConfirmationReservation 
       await client.query(`UPDATE subscription_mail_attempts SET outcome = $2,
         resolved_at = CASE WHEN $2 IN ('accepted', 'rejected') THEN now() ELSE NULL END
         WHERE id = $1 AND outcome = 'reserved'`, [id, outcome]);
+      if (outcome !== 'accepted') Logger.warn(`Confirmation mail ${outcome}; inspect durable state.`, 'SubscriptionMail');
     } catch (error) {
       if (transaction) {
         try { await client.query('ROLLBACK'); } catch { destroy = true; }
@@ -131,7 +133,7 @@ export class ConfirmationMail {
     frontendBaseUrl: string, private readonly now: () => Date = () => new Date()) {
     this.base = new URL(frontendBaseUrl);
     if (this.base.username || this.base.password || this.base.search || this.base.hash ||
-      (this.base.protocol !== 'https:' && !(this.base.protocol === 'http:' &&
+      (this.base.protocol !== 'https:' && !(process.env.NODE_ENV !== 'production' && this.base.protocol === 'http:' &&
         ['localhost', '127.0.0.1', '[::1]'].includes(this.base.hostname)))) {
       throw new Error('Invalid frontend base URL');
     }

@@ -23,10 +23,22 @@ except for localhost development. Configure `TRUSTED_PROXIES` explicitly as
 comma-separated proxy addresses or ranges when terminating HTTPS at a proxy;
 otherwise forwarded headers are not trusted. Never log request bodies, email
 addresses, tokens, or token-bearing links at the proxy, API, or analytics layer.
+Only explicitly trusted IP addresses and CIDRs are accepted; never trust a public
+proxy range unless its operators overwrite client-supplied forwarding headers.
+All subscription routes require HTTPS (except local development) and return
+`Cache-Control: no-store`, including malformed requests.
 
-Cancellation takes the experimental dispatcher's global advisory lock and
-refuses to acknowledge cancellation while a legacy send reservation is in
-flight. The replacement price dispatcher and scheduler must use a compatible
+The fixed one-hour windows default to 10 creation requests per IP, 3 per
+normalized email, and 20 per IP independently for confirmation and
+cancellation. Positive integer overrides are `SUBSCRIPTION_RATE_LIMIT_CREATION_IP`,
+`SUBSCRIPTION_RATE_LIMIT_CREATION_EMAIL`, and `SUBSCRIPTION_RATE_LIMIT_ENDPOINT_IP`.
+PostgreSQL stores atomic shared counters and UTC daily aggregate throttling
+counts in `subscription_rate_limit_totals`, without addresses or request data.
+Unavailable rate-limit storage causes a 503 rather than bypassing limits.
+
+Cancellation takes the normalized-address advisory lock and refuses to
+acknowledge cancellation while a reservation for that address is in flight.
+The replacement price dispatcher and scheduler must use a compatible
 barrier through SMTP completion, check active status immediately before sending,
 and share `subscription_mail_attempts` and its per-email lock so unresolved
 confirmation or price attempts block further sends. They must issue a fresh
@@ -35,9 +47,13 @@ individual cancellation token for each price email and add its hash to
 configuration is cancelled. Coordinate issuance, cancellation, and
 reservation atomically.
 
-Future work also includes the SDD periodic scheduler, durable price-event and
-period deduplication, operator resolution and 90-day cleanup of resolved attempt
-details, configurable operational limits, and production recovery/concurrency
-verification. Existing price notification formatting does not yet contain a
+Resolved attempt details are pruned after 90 days; unresolved attempts are
+retained, as are legacy alert details for which a durable reservation cannot
+be verified. Event reservations and period high-water marks are not pruned.
+An operator must investigate a reserved or uncertain attempt before resolving
+it, establish that no send remains in flight, and record a definite outcome
+and resolution time only when supported by evidence. Do not retry the same
+message; otherwise retain the unresolved record. Operator tooling and
+production recovery/concurrency verification remain pending. Existing price notification formatting does not yet contain a
 cancellation link and must not be enabled. Do not enable real alerts until all
 of these pieces are implemented and SMTP delivery has been verified.

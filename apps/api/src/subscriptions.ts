@@ -8,9 +8,11 @@ import { getEligibleProvinces } from './subscriptions/eligible-provinces';
 import { validateNewSubscription } from './subscriptions/subscription-input';
 import { migrateSubscriptions } from './subscriptions/migration';
 import { CancellationUnavailableError, preparePendingForMail, SubscriptionConfigurationRepository } from './subscriptions/configuration-repository';
-import { checkCreationLimit, checkEndpointLimit, creationRateLimitSchema, endpointRateLimitSchema } from './subscriptions/rate-limit';
+import { checkCreationLimit, checkEndpointLimit, creationRateLimitSchema, endpointRateLimitSchema, readRateLimitConfig } from './subscriptions/rate-limit';
 import { ConfirmationMail, hashSubscriptionToken, migrateConfirmationAttempts, PostgresConfirmationReservation } from './subscriptions/confirmation-mail';
 import { createIonosSmtpAdapter, readIonosSmtpConfig } from './smtp/ionos-smtp';
+import { PeriodicConsumer } from './subscriptions/periodic-consumer';
+import { PriceDataService } from './price-data.service';
 
 // Kept separate from the ingestion schema so the API owns subscription storage.
 export const SUBSCRIPTIONS_SCHEMA = `
@@ -69,6 +71,7 @@ function tokenHash(token: string): string {
 @Injectable()
 export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
   private readonly pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  private readonly rateLimits = readRateLimitConfig(process.env);
   // Explicitly injected in tests; production delivery remains disabled until
   // SMTP and the remaining dispatch safeguards have been verified.
   constructor(@Optional() @Inject('CONFIRMATION_MAIL') private confirmationMail?: ConfirmationMail) {}
@@ -117,7 +120,7 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
     await new SubscriptionConfigurationRepository(this.pool).replacePending(result.value);
   }
 
-  async create(body: unknown, ip = '127.0.0.1'): Promise<{ message: string }> {
+  async create(body: unknown, ip: string): Promise<{ message: string }> {
     const result = validateNewSubscription(body);
     if (!result.valid) throw new BadRequestException({ message: 'Invalid subscription.', errors: result.errors });
     if (result.value.provincial) {
@@ -128,7 +131,7 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
     }
     if (!this.confirmationMail) throw new ServiceUnavailableException('Subscription confirmation is not available.');
     try {
-      const limit = await checkCreationLimit(this.pool, ip, result.value.email);
+      const limit = await checkCreationLimit(this.pool, ip, result.value.email, this.rateLimits);
       if (limit.kind === 'ip-limited') throw new LimitExceeded(limit.retryAfterSeconds);
       if (limit.kind === 'allowed') await this.confirmationMail.submit(result.value);
     } catch (error) {
@@ -140,7 +143,7 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
 
   async tokenLimit(endpoint: 'confirm' | 'cancel', ip: string): Promise<void> {
     try {
-      const limit = await checkEndpointLimit(this.pool, endpoint, ip);
+      const limit = await checkEndpointLimit(this.pool, endpoint, ip, this.rateLimits.endpointIp);
       if (limit.kind === 'ip-limited') throw new LimitExceeded(limit.retryAfterSeconds);
     } catch (error) {
       if (error instanceof LimitExceeded) throw error;
@@ -287,6 +290,6 @@ export class SubscriptionsController {
 
 @Module({
   controllers: [SubscriptionsController],
-  providers: [SubscriptionsService],
+  providers: [SubscriptionsService, PriceDataService, PeriodicConsumer],
 })
 export class SubscriptionsModule {}

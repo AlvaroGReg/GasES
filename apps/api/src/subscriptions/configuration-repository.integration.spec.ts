@@ -72,7 +72,8 @@ test('token lifecycle serializes replacement, confirmation and cancellation with
     await admin.query(`CREATE SCHEMA "${schema}"`);
     pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL, options: `-c search_path=${schema}` });
     await migrateSubscriptions(pool);
-    await pool.query('CREATE TABLE alert_dispatch_attempts (status text NOT NULL)');
+    await pool.query(`CREATE TABLE alert_dispatch_attempts (email text NOT NULL, status text NOT NULL);
+      CREATE TABLE subscription_mail_attempts (email text NOT NULL, outcome text NOT NULL)`);
     const repository = new SubscriptionConfigurationRepository(pool);
     const config = { email: ' USER@example.com ', national: { mode: 'periodic' as const, frequency: 'daily' as const }, provincial: null };
     const tokens = (confirmation: string, cancellation: string) => ({
@@ -95,13 +96,13 @@ test('token lifecycle serializes replacement, confirmation and cancellation with
 
     const lockClient = await pool.connect();
     try {
-      await lockClient.query("SELECT pg_advisory_lock(hashtextextended('gases-alert-dispatch-v1', 0))");
+      await lockClient.query("SELECT pg_advisory_lock(hashtextextended('gases.subscription.email:' || $1, 0))", ['user@example.com']);
       await assert.rejects(repository.cancel('f'.repeat(64)), CancellationUnavailableError);
     } finally {
-      await lockClient.query("SELECT pg_advisory_unlock(hashtextextended('gases-alert-dispatch-v1', 0))");
+      await lockClient.query("SELECT pg_advisory_unlock(hashtextextended('gases.subscription.email:' || $1, 0))", ['user@example.com']);
       lockClient.release();
     }
-    await pool.query("INSERT INTO alert_dispatch_attempts VALUES ('reserved')");
+    await pool.query("INSERT INTO alert_dispatch_attempts VALUES ('user@example.com', 'reserved')");
     await assert.rejects(repository.cancel('f'.repeat(64)), CancellationUnavailableError);
     await pool.query("UPDATE alert_dispatch_attempts SET status = 'accepted'");
     const cancellations = await Promise.all(Array.from({ length: 8 }, () => repository.cancel('b'.repeat(64)).catch((error) => {
@@ -115,6 +116,7 @@ test('token lifecycle serializes replacement, confirmation and cancellation with
     assert.equal((await pool.query('SELECT count(*)::int AS n FROM subscription_cancellation_tokens')).rows[0].n, 0);
     assert.equal((await pool.query('SELECT status FROM subscription_configurations')).rows[0].status, 'inactive');
     await repository.replacePending(config, tokens('a', 'b'));
+    await pool.query("INSERT INTO subscription_mail_attempts VALUES ('other@example.com', 'reserved')");
     assert.equal(await repository.cancel('b'.repeat(64)), true);
     assert.equal(await repository.confirm('a'.repeat(64)), false);
   } finally {
@@ -134,7 +136,8 @@ test('mail preparation retains prior cancellation links across pending replaceme
     await admin.query(`CREATE SCHEMA "${schema}"`);
     pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL, options: `-c search_path=${schema}` });
     await migrateSubscriptions(pool);
-    await pool.query('CREATE TABLE alert_dispatch_attempts (status text NOT NULL)');
+    await pool.query(`CREATE TABLE alert_dispatch_attempts (email text NOT NULL, status text NOT NULL);
+      CREATE TABLE subscription_mail_attempts (email text NOT NULL, outcome text NOT NULL)`);
     const repository = new SubscriptionConfigurationRepository(pool);
     const config = { email: 'mail@example.com', national: { mode: 'periodic' as const, frequency: 'daily' as const }, provincial: null };
     await repository.replacePending(config, { confirmationTokenHash: 'a'.repeat(64), cancellationTokenHash: 'b'.repeat(64) });

@@ -23,6 +23,7 @@ test('creation limits are shared, atomic, private, and expire', {
   try {
     await pool.query(creationRateLimitSchema);
     await pool.query(creationRateLimitSchema);
+    await pool.query(endpointRateLimitSchema);
 
     const emailResults = await Promise.all(Array.from({ length: 12 }, (_, i) =>
       checkCreationLimit(pool, `email-test-ip-${i}`, ' Test@Example.com ')));
@@ -47,6 +48,13 @@ test('creation limits are shared, atomic, private, and expire', {
     );
     assert.ok(rows.rows.every(({ key_hash }) => /^[0-9a-f]{64}$/.test(key_hash)));
     assert.ok(!JSON.stringify(rows.rows).includes('example.com'));
+    const totals = await pool.query<{ category: string; throttled: string }>(
+      'SELECT category, throttled FROM subscription_rate_limit_totals ORDER BY category',
+    );
+    assert.deepEqual(totals.rows, [
+      { category: 'creation-email', throttled: '9' },
+      { category: 'creation-ip', throttled: '11' },
+    ]);
 
     await pool.query(`
       UPDATE subscription_creation_rate_limits
