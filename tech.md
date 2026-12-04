@@ -35,7 +35,7 @@ PostgreSQL provides shared persistence. The TypeScript applications use the `pg`
 | Worker | Retrieve Geoportal responses, perform ingestion-level checks, and persist the complete response and station observations to PostgreSQL. It handles ingestion only; the backend owns derived calculations and alert behavior. |
 | PostgreSQL | Store the data needed for prices, subscriptions, and notification state. |
 
-Deployment uses Docker and Railway, initially with a development environment only. The worker is a separate Railway cron service. A PostgreSQL outbox row signals a live ingestion with valid provincial prices in the same transaction as the snapshot; historical imports do not enqueue events. The API/backend owns derived price data, alert evaluation, and dispatch. IONOS mailbox SMTP is the selected initial email transport. Alert dispatch is not ready to enable; integration, end-to-end recovery, and concurrency still require work and verification.
+Deployment uses Docker and Railway, initially with a development environment only. The worker is a separate Railway cron service. A PostgreSQL outbox row signals a live ingestion with valid provincial prices in the same transaction as the snapshot; historical imports do not enqueue events. The API/backend owns derived price data, alert evaluation, and dispatch. IONOS mailbox SMTP is the selected initial email transport. The grouped price consumer has no production transport bound; end-to-end recovery, concurrency, and Railway SMTP delivery still require verification before enabling it.
 
 ## Price retrieval
 

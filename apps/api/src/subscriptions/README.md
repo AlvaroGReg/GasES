@@ -38,14 +38,11 @@ Unavailable rate-limit storage causes a 503 rather than bypassing limits.
 
 Cancellation takes the normalized-address advisory lock and refuses to
 acknowledge cancellation while a reservation for that address is in flight.
-The replacement price dispatcher and scheduler must use a compatible
-barrier through SMTP completion, check active status immediately before sending,
-and share `subscription_mail_attempts` and its per-email lock so unresolved
-confirmation or price attempts block further sends. They must issue a fresh
-individual cancellation token for each price email and add its hash to
-`subscription_cancellation_tokens`, preserving other valid links until the
-configuration is cancelled. Coordinate issuance, cancellation, and
-reservation atomically.
+The grouped price scheduler uses the same barrier through SMTP completion,
+checks active status under the lock, and shares `subscription_mail_attempts`
+so unresolved confirmation or price attempts block further sends. Each price
+email receives a fresh individual cancellation token; its hash, event claims,
+period claims and mail reservation are committed together.
 
 Resolved attempt details are pruned after 90 days; unresolved attempts are
 retained, as are legacy alert details for which a durable reservation cannot
@@ -54,6 +51,7 @@ An operator must investigate a reserved or uncertain attempt before resolving
 it, establish that no send remains in flight, and record a definite outcome
 and resolution time only when supported by evidence. Do not retry the same
 message; otherwise retain the unresolved record. Operator tooling and
-production recovery/concurrency verification remain pending. Existing price notification formatting does not yet contain a
-cancellation link and must not be enabled. Do not enable real alerts until all
-of these pieces are implemented and SMTP delivery has been verified.
+production recovery/concurrency verification remain pending. The legacy
+standalone threshold formatter has no cancellation link and must not be enabled.
+Do not enable real alerts until recovery and concurrency have been verified and
+SMTP delivery has been verified from Railway.

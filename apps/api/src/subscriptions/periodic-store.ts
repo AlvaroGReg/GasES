@@ -49,6 +49,12 @@ export async function migratePeriodicStore(pool: Pool): Promise<void> {
       period DATE NOT NULL,
       PRIMARY KEY (attempt_id, scope)
     )`);
+    await client.query(`CREATE TABLE IF NOT EXISTS subscription_threshold_attempt_details (
+      attempt_id UUID NOT NULL REFERENCES subscription_mail_attempts(id) ON DELETE CASCADE,
+      snapshot_id BIGINT NOT NULL REFERENCES alert_dispatch_events(snapshot_id),
+      configuration_id BIGINT NOT NULL REFERENCES subscription_configurations(id),
+      PRIMARY KEY (attempt_id, snapshot_id, configuration_id)
+    )`);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

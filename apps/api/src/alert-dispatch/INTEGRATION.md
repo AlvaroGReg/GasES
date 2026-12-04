@@ -18,22 +18,25 @@ province is context, not a trigger. Provincial thresholds also require a source
 calendar date from today through 29 days ago. The national threshold may trigger
 when a different province supplies an updated national input.
 
-The periodic scheduler runs on startup and checks every minute for periods due
-at 00:00 UTC. It uses an independent scheduler lock, the shared email lock,
-`subscription_mail_attempts`, and a durable per-configuration/scope high-water
-mark. It groups due periodic scopes, skips missed backlog, and issues a fresh
-cancellation link. The Nest consumer requires an explicitly injected
-`PERIODIC_SUMMARY_TRANSPORT`; no production transport is bound. Tests inject a
-simulated transport only. No SMTP configuration enables the scheduler.
+The grouped scheduler runs on startup and checks every minute for pending
+signals and periods due at 00:00 UTC, independently of ingestion. A single
+dispatcher lock coordinates both paths. Under the shared email lock, one
+transaction reserves event identities, due scope high-water marks, a price
+attempt and a fresh cancellation token hash. The lock remains held through the
+send and outcome recording. Coincident reasons are included in one message;
+missed periodic backlog is skipped. The Nest consumer requires an explicitly
+injected `GROUPED_PRICE_TRANSPORT`; no production transport is bound. Tests
+inject a simulated transport only. No SMTP configuration enables this consumer.
 
 Before enabling actual notifications:
 
-- Integrate threshold and summary dispatch into a single reservation and email
-  when they coincide. The disabled legacy threshold consumer currently cannot
-  group with periodic summaries and still lacks cancellation links.
 - Review legacy resolved attempts without verifiable deduplication ledger entries:
   the cleanup conservatively retains these rather than risk replaying them.
 - Security-review cancellation and connection-loss races across all senders;
   add full process-kill/recovery and deployed multi-instance tests.
+- Run the PostgreSQL integration suite with `TEST_DATABASE_URL`; it is skipped
+  when no test database is available. The old standalone dispatch and periodic
+  classes are retained for compatibility tests and must not be enabled as
+  alternative production senders.
 - Verify SMTP connectivity and actual delivery from Railway. Do not enable real
   subscriptions or dispatch until these tasks are complete.
