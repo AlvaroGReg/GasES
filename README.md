@@ -19,15 +19,11 @@ Run the API's isolated tests with `corepack pnpm --filter @gases/api test`. To
 run the additional PostgreSQL integration test, set `TEST_DATABASE_URL` to a
 disposable dedicated database; the test creates tables and updates test data.
 
-**Alerts are not ready for real subscribers.** Live ingestion records a durable
-PostgreSQL event and the API contains a consumer, but the end-to-end recovery
-and concurrency guarantees still require verification. Subscription creation
-and dispatch are disabled by default; do not enable them for real subscribers.
-No actual delivery has been tested. A source timestamp time zone must be
-verified before dispatch. The existing experimental subscription API and
-dispatcher implement an older model, including a seven-day cooldown; they do
-not implement the agreed [subscription design](specs/subscriptions/sdd.md)
-and must be adapted before activation.
+**Subscriptions and alerts are not ready for real subscribers.** Integration,
+recovery and concurrency safeguards still need to be completed and verified,
+and actual SMTP delivery from Railway has not been tested. Do not enable them
+for real subscribers. The intended behavior is described in the
+[Subscriptions SDD](specs/subscriptions/sdd.md).
 
 - Frontend: <http://localhost:5173>
 - API health check: <http://localhost:3000/health>
@@ -46,13 +42,9 @@ The PostgreSQL data is stored in the `postgres_data` Docker volume. On startup, 
 - `GET /prices/latest` for provincial averages from each province's latest valid snapshot and a national average that includes only provinces with a snapshot from the last calendar month.
 - `GET /prices/history?period=1y` for national history. Supported periods are `1y`, `6m`, `3m`, and `1m`; add `provinceId=<Geoportal ID>` for a provincial series.
 - `GET /prices/observations?limit=20` for a bounded list of station prices from the latest current-price snapshot (limit 1–100).
-- Experimental legacy `POST /subscriptions` (disabled by default): accepts `email`, `provinceId`,
-  and `targetPrice` strings and returns a one-time cancellation token. Preserve
-  the token securely; the server stores only its hash.
-- Experimental legacy `POST /subscriptions/cancel`: accepts `cancellationToken` in the request body
-  and deactivates the subscription without deleting its record. A 204 response
-  does not reveal whether a token exists. If dispatch or an unresolved
-  reservation prevents safe cancellation, it returns 503 and must be retried.
+
+The subscription API is under development; its target contract is documented
+in the [Subscriptions SDD](specs/subscriptions/sdd.md).
 
 ## Scheduled worker
 
@@ -96,15 +88,9 @@ must be the same mailbox. The adapter fixes the host to `smtp.ionos.es`, port
 deploy, send a real test, or enable subscriptions without the owner's separate
 authorization. Agree a recipient and obtain confirmation of receipt first.
 
-`SUBSCRIPTIONS_ENABLED` and `ALERT_DISPATCH_ENABLED` default to disabled. The
-consumer also requires an independently verified `SOURCE_TIME_ZONE` and
-`SOURCE_TIME_ZONE_VERIFIED=true`; the Geoportal timestamp has no stated time
-zone. Do not set these flags until the prerequisites are met. The consumer
-checks pending database events on startup and every minute. Events older than
-48 hours or dated in the future are expired without dispatch. A `reserved` or
-`uncertain` attempt must be investigated manually and is never automatically
-resent; a reservation also temporarily blocks cancellation until it is resolved.
-An SMTP acceptance is not proof of final delivery.
-Definite SMTP rejections and deferrals are recorded as failures, not successes.
-They are not retried for the same ingestion event; a later eligible event may
-trigger another attempt. No application-level sending quota or batching is set.
+Confirmation delivery is disabled by default, and the alert dispatcher cannot
+currently be enabled. Do not enable real subscriptions until the integration
+and verification work is complete. SMTP acceptance means the server accepted a
+message, not that it was delivered. The intended handling of failed and
+uncertain sends is documented in the
+[Subscriptions SDD](specs/subscriptions/sdd.md).

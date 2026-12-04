@@ -1,6 +1,6 @@
 # Technical Architecture
 
-This document describes the initial design of the gas oil C alert application. Functional decisions and agent instructions are in [AGENTS.md](AGENTS.md). Items marked as pending have not been decided.
+This document describes the architecture of the gas oil C alert application. Functional decisions and agent instructions are in [AGENTS.md](AGENTS.md). Items marked as pending need further implementation, verification, or a decision.
 
 ## Goal and scope
 
@@ -22,9 +22,9 @@ apps/
 packages/    Shared code, as needed
 ```
 
-The web app uses React with Vite. Local development uses Docker Compose Watch for the API, web app, and worker, with PostgreSQL running in a persistent named volume. Run `pnpm dev` to start the stack. The frontend build tooling is selected; database access technology and schema tooling remain pending.
+The web app uses React with Vite. Local development uses Docker Compose Watch for the API, web app, and worker, with PostgreSQL running in a persistent named volume. Run `pnpm dev` to start the stack.
 
-PostgreSQL provides shared persistence. The package structure and database access approach will be decided during implementation. Go may be considered later if a specific need arises; it is not part of the initial implementation.
+PostgreSQL provides shared persistence. The TypeScript applications use the `pg` client, with shared ingestion schema code in `packages/database` and API-owned subscription schema migrations. Go may be considered later if a specific need arises; it is not part of the initial implementation.
 
 ### Responsibilities
 
@@ -35,7 +35,7 @@ PostgreSQL provides shared persistence. The package structure and database acces
 | Worker | Retrieve Geoportal responses, perform ingestion-level checks, and persist the complete response and station observations to PostgreSQL. It handles ingestion only; the backend owns derived calculations and alert behavior. |
 | PostgreSQL | Store the data needed for prices, subscriptions, and notification state. |
 
-Deployment will use Docker and Railway, initially with a development environment only. The worker is a separate Railway cron service. A PostgreSQL outbox row signals a live ingestion with valid provincial prices in the same transaction as the snapshot; historical imports do not enqueue events. The API/backend owns derived price data, alert evaluation, and dispatch. IONOS mailbox SMTP is the selected initial email transport. The consumer is disabled by default; end-to-end recovery and concurrency still require verification.
+Deployment uses Docker and Railway, initially with a development environment only. The worker is a separate Railway cron service. A PostgreSQL outbox row signals a live ingestion with valid provincial prices in the same transaction as the snapshot; historical imports do not enqueue events. The API/backend owns derived price data, alert evaluation, and dispatch. IONOS mailbox SMTP is the selected initial email transport. Alert dispatch is not ready to enable; integration, end-to-end recovery, and concurrency still require work and verification.
 
 ## Price retrieval
 
@@ -74,7 +74,7 @@ The target product behavior is specified in the [Subscriptions SDD](specs/subscr
 
 Newly updated references at or below their selected thresholds can trigger on every valid update after confirmation. Daily and weekly updates are not threshold-dependent. Group notifications that coincide; there is no global seven-day cooldown. A backend summary scheduler runs at 00:00 UTC independently of ingestion success, with cadence and catch-up semantics defined in the SDD. Periodic updates can report an old reference with its actual date and a stale indication, or indicate unavailability. Old ingestion signals and historical imports cannot trigger a threshold alert. Include available references and dates, explain coverage, and remind recipients to contact their distributor.
 
-One configuration per email may be active after confirmation. A cancellation link deactivates the configuration; retain the inactive record without an automatic time limit. The current disabled-by-default implementation predates this design and must be adapted before activation.
+One configuration per email may be active after confirmation. A cancellation link deactivates the configuration; retain the inactive record without an automatic time limit. The subscription lifecycle and notification components are under development and must be integrated and verified before activation for real users.
 
 Persist scheduling and notification state across process restarts. Avoid duplicate emails on retries or concurrent runs; record send outcomes and do not present failures as sent. Do not automatically retry the same message after rejection or uncertain SMTP acceptance; future eligible events and periods may generate new messages. Do not impose an application-level sending quota or batch size. Subscription endpoint abuse limits are specified separately in the Subscriptions SDD.
 
@@ -94,7 +94,7 @@ The frontend is a React application built with Vite. Its page, navigation, theme
 
 ## Initial data model
 
-The PostgreSQL ORM or client has not yet been decided. At minimum, the model must represent:
+The PostgreSQL model must represent at least:
 
 | Information | Required data |
 | --- | --- |
@@ -158,8 +158,7 @@ Keep the Geoportal adapter separate from calculations and alert logic. In partic
 ## Pending decisions
 
 - IONOS SMTP: store credentials as Railway secrets and test TLS connectivity and delivery from the deployed environment before enabling user subscriptions.
-- Verify the backend outbox consumer and its recovery and concurrency coordination, including cancellation races and duplicate prevention.
+- Integrate threshold alerts and periodic summaries so coincident notifications share a reservation and email, including individual cancellation links. Verify recovery and concurrency coordination across senders, including cancellation races and duplicate prevention.
 - Configure and authenticate the project-scoped IONOS Hosting MCP by providing `IONOS_HOSTING_MCP_TOKEN` through the local agent environment. The project config is present; the token is not. Use the MCP to inspect DNS before any changes.
 - Decide the external backup provider, retention, monitoring, schedule, and restore verification before implementing the planned backup system.
-- Implement and verify the subscription API contract, shared abuse protection, and no-same-message-retry policy described in the Subscriptions SDD.
-- PostgreSQL access technology and frontend tooling beyond React/Vite and `d3-geo` for the provincial map.
+- Verify the complete subscription lifecycle, shared abuse protection, and no-same-message-retry policy described in the Subscriptions SDD, including process failures and multiple instances. Provide operator procedures or tooling for unresolved attempts before enabling real notifications.
