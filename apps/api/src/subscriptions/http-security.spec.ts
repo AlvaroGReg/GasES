@@ -5,6 +5,19 @@ import { readRateLimitConfig } from './rate-limit';
 import 'reflect-metadata';
 import { Body, Controller, Get, Module, Post } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { subscriptionClientIp } from './request-security';
+
+test('Railway uses only a single valid X-Real-IP and HTTPS assertion', () => {
+  const headers = { 'x-real-ip': '192.0.2.1', 'x-forwarded-proto': 'https', 'x-forwarded-for': '203.0.113.1' };
+  assert.equal(subscriptionClientIp({ headers }, true), '192.0.2.1');
+  assert.equal(subscriptionClientIp({ headers: { ...headers, 'x-forwarded-for': '203.0.113.2' } }, true), '192.0.2.1');
+  for (const ip of ['192.0.2.1, 203.0.113.1', 'invalid', '']) {
+    assert.equal(subscriptionClientIp({ headers: { ...headers, 'x-real-ip': ip } }, true), undefined);
+  }
+  assert.equal(subscriptionClientIp({ headers: { ...headers, 'x-forwarded-proto': 'http' } }, true), undefined);
+  assert.equal(subscriptionClientIp({ headers: { ...headers, 'x-forwarded-proto': 'https,http' } }, true), undefined);
+  assert.equal(subscriptionClientIp({ headers: { ...headers, 'x-real-ip': ['192.0.2.1', '203.0.113.1'] } }, true), undefined);
+});
 
 test('rate limit defaults and overrides are validated', () => {
   assert.deepEqual(readRateLimitConfig({}), { creationIp: 10, creationEmail: 3, endpointIp: 20 });
