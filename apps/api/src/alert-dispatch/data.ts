@@ -6,7 +6,7 @@ interface Database {
   query(text: string, values: any[]): Promise<{ rows: any[] }>;
 }
 
-const LIVE_URL = 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
+const LIVE_URL = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
 
 /** Parse a Geoportal wall clock only when it identifies exactly one instant. */
 export function sourceInstant(value: string, timeZone: string): Date | null {

@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { PostgresDispatchData, sourceInstant } from './data';
 
-const liveUrl = 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
+const liveUrl = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
 const valid = {
   source_date: '30/11/2026 12:34:56', payload_date: '30/11/2026 12:34:56',
   source_url: liveUrl, result: 'OK', stations_array: true, has_valid_price: true,

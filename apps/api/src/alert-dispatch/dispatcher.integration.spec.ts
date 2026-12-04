@@ -49,7 +49,7 @@ test('real PostgreSQL dispatch groups, enforces cooldown and preserves uncertain
       source.setUTCSeconds(1);
     }
     const sourceDate = `${String(source.getUTCDate()).padStart(2, '0')}/${String(source.getUTCMonth() + 1).padStart(2, '0')}/${source.getUTCFullYear()} ${String(source.getUTCHours()).padStart(2, '0')}:${String(source.getUTCMinutes()).padStart(2, '0')}:${String(source.getUTCSeconds()).padStart(2, '0')}`;
-    const url = 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
+    const url = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
     async function event(): Promise<string> {
       const result = await pool!.query<{ id: string }>(`INSERT INTO geoportal_snapshots
         (retrieved_at, source_date, source_url, payload)
@@ -147,7 +147,7 @@ test('concurrent dispatch and cancellation are serialized while SMTP is in fligh
       source.setUTCSeconds(1);
     }
     const sourceDate = `${String(source.getUTCDate()).padStart(2, '0')}/${String(source.getUTCMonth() + 1).padStart(2, '0')}/${source.getUTCFullYear()} ${String(source.getUTCHours()).padStart(2, '0')}:${String(source.getUTCMinutes()).padStart(2, '0')}:${String(source.getUTCSeconds()).padStart(2, '0')}`;
-    const url = 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
+    const url = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
     async function event(): Promise<void> {
       const result = await pool!.query<{ id: string }>(`INSERT INTO geoportal_snapshots
         (retrieved_at, source_date, source_url, payload)
