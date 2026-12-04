@@ -12,6 +12,7 @@ import { ConfirmationMail, hashSubscriptionToken, migrateConfirmationAttempts, P
 import { createIonosSmtpAdapter, readIonosSmtpConfig } from './smtp/ionos-smtp';
 import { PeriodicConsumer } from './subscriptions/periodic-consumer';
 import { PriceDataService } from './price-data.service';
+import { subscriptionClientIp } from './subscriptions/request-security';
 
 @Injectable()
 export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
@@ -123,17 +124,13 @@ function validateToken(body: unknown): string {
   return (body as { token: string }).token;
 }
 
-type RequestInfo = { ip?: string; secure?: boolean; hostname?: string };
+type RequestInfo = { ip?: string; secure?: boolean; hostname?: string; headers?: Record<string, string | string[] | undefined> };
 type ResponseInfo = { setHeader(name: string, value: string): void };
 
 function clientIp(request: RequestInfo): string {
-  if (!request.ip) throw new ServiceUnavailableException('Subscription service unavailable.');
-  const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.ip) &&
-    ['localhost', '127.0.0.1', '::1', '[::1]'].includes(request.hostname ?? '');
-  if (!request.secure && !(process.env.NODE_ENV !== 'production' && local)) {
-    throw new ServiceUnavailableException('HTTPS is required.');
-  }
-  return request.ip;
+  const ip = subscriptionClientIp(request);
+  if (!ip) throw new ServiceUnavailableException('Subscription service unavailable.');
+  return ip;
 }
 
 async function withLimitHeader<T>(response: ResponseInfo, work: () => Promise<T>): Promise<T> {
