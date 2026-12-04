@@ -10,8 +10,7 @@ import { PostgresGroupedStore } from './grouped-store';
 import { renderGroupedMessage } from './grouped-message';
 
 /**
- * A transport must be explicitly injected. There is deliberately no production
- * SMTP binding until the security/integration work is complete.
+ * The transport is provided only when price notifications are explicitly enabled.
  */
 @Injectable()
 export class PeriodicConsumer implements OnApplicationBootstrap, OnModuleDestroy {
@@ -24,7 +23,7 @@ export class PeriodicConsumer implements OnApplicationBootstrap, OnModuleDestroy
   constructor(private readonly prices: PriceDataService,
     @Optional() @Inject('GROUPED_PRICE_TRANSPORT') private readonly transport?: {
       send(message: { to: string; subject: string; text: string }): Promise<ConfirmationOutcome>;
-    }) {}
+    } | null) {}
 
   async onApplicationBootstrap(): Promise<void> {
     if (!this.transport) return;

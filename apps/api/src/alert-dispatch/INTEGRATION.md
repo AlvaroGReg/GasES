@@ -24,10 +24,10 @@ dispatcher lock coordinates both paths. Under the shared email lock, one
 transaction reserves event identities, due scope high-water marks, a price
 attempt and a fresh cancellation token hash. The lock remains held through the
 send and outcome recording. Coincident reasons are included in one message;
-missed periodic backlog is skipped. The Nest consumer currently uses the IONOS
-SMTP adapter when `SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED=true`; leave it
-disabled. The selected Resend HTTPS transport is not yet implemented. Tests
-inject a simulated transport.
+missed periodic backlog is skipped. The Nest consumer uses the Resend HTTPS
+adapter when `SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED=true`; keep it disabled
+until actual delivery and remaining safeguards have been verified. Tests inject
+a simulated transport.
 
 ## Verification
 
@@ -39,5 +39,5 @@ Before enabling actual notifications:
 
 - Security-review cancellation and connection-loss races across all senders;
   add full process-kill/recovery and deployed multi-instance tests.
-- Implement Resend HTTPS and verify actual delivery from Railway. Do not enable real
-  subscriptions or dispatch until these tasks are complete.
+- Verify actual Resend delivery from Railway. Do not enable real subscriptions
+  or dispatch until these tasks are complete.

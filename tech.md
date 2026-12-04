@@ -35,7 +35,7 @@ PostgreSQL provides shared persistence. The TypeScript applications use the `pg`
 | Worker | Retrieve Geoportal responses, perform ingestion-level checks, and persist the complete response and station observations to PostgreSQL. It handles ingestion only; the backend owns derived calculations and alert behavior. |
 | PostgreSQL | Store the data needed for prices, subscriptions, and notification state. |
 
-Deployment uses Docker and Railway, initially with a development environment only. The worker is a separate Railway cron service. A PostgreSQL outbox row signals a live ingestion with valid provincial prices in the same transaction as the snapshot; historical imports do not enqueue events. The API/backend owns derived price data, alert evaluation, and dispatch. Resend's HTTPS API is the selected initial email transport, but its integration is not yet implemented. The existing IONOS SMTP adapter is disabled by default and must not be enabled for real subscriptions. End-to-end recovery, concurrency, and delivery from Railway still require verification.
+Deployment uses Docker and Railway, initially with a development environment only. The worker is a separate Railway cron service. A PostgreSQL outbox row signals a live ingestion with valid provincial prices in the same transaction as the snapshot; historical imports do not enqueue events. The API/backend owns derived price data, alert evaluation, and dispatch. Confirmation and grouped price notifications use Resend's HTTPS API through a shared adapter. Delivery remains disabled by default; end-to-end recovery, concurrency, and delivery from Railway still require verification.
 
 ## Price retrieval
 
@@ -82,7 +82,7 @@ Delete resolved notification-attempt details 90 days after resolution while pres
 
 ### Email transport and IONOS access
 
-- Use Resend's HTTPS API for confirmation and price emails. The current IONOS SMTP adapter is implemented but cannot deliver from Railway Hobby: the controlled connection to `smtp.ionos.es:465` timed out, and Railway documents outbound SMTP as available only on Pro and above. Do not upgrade Railway for this project.
+- Use Resend's HTTPS API for confirmation and price emails. The API uses a single-request `fetch` adapter without automatic retries. IONOS SMTP is not used by the application; it cannot deliver from Railway Hobby, and Railway documents outbound SMTP as available only on Pro and above. Do not upgrade Railway for this project.
 - Keep the existing IONOS mailbox and domain; configure a verified Resend sender so replies can continue to reach the mailbox. Review existing DNS records before making changes and never replace or remove MX records blindly. Verify the provider's domain authentication requirements without disabling existing mail or web services.
 - Store the Resend API key as a Railway secret, never in source control or chat. Confirm account activation, domain verification, sender configuration, and actual delivery from Railway before enabling real subscriptions.
 - Resend's free plan currently advertises 100 emails per day and 3,000 per month; verify current limits and pricing before activation. These are provider limits, not application quotas. Do not add an application-level quota or batch size; record definite provider rejections, including quota failures, and uncertain outcomes without retrying the same message automatically.
@@ -158,7 +158,7 @@ Keep the Geoportal adapter separate from calculations and alert logic. In partic
 
 ## Pending decisions
 
-- Resend: implement HTTPS delivery, store its API key as a Railway secret, verify the sender domain and test actual delivery from the deployed environment before enabling user subscriptions.
+- Resend: store `RESEND_API_KEY` as a Railway secret and configure `RESEND_FROM`; verify the sender domain and test actual delivery from the deployed environment before enabling user subscriptions.
 - Integrate threshold alerts and periodic summaries so coincident notifications share a reservation and email, including individual cancellation links. Verify recovery and concurrency coordination across senders, including cancellation races and duplicate prevention.
 - Configure and authenticate the project-scoped IONOS Hosting MCP by providing `IONOS_HOSTING_MCP_TOKEN` through the local agent environment. The project config is present; the token is not. Use the MCP to inspect DNS before any changes.
 - Decide the external backup provider, retention, monitoring, schedule, and restore verification before implementing the planned backup system.

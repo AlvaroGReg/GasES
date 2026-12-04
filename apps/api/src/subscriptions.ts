@@ -9,10 +9,16 @@ import { migrateSubscriptions } from './subscriptions/migration';
 import { CancellationUnavailableError, preparePendingForMail, SubscriptionConfigurationRepository } from './subscriptions/configuration-repository';
 import { checkCreationLimit, checkEndpointLimit, creationRateLimitSchema, endpointRateLimitSchema, readRateLimitConfig } from './subscriptions/rate-limit';
 import { ConfirmationMail, hashSubscriptionToken, migrateConfirmationAttempts, PostgresConfirmationReservation } from './subscriptions/confirmation-mail';
-import { createIonosSmtpAdapter, readIonosSmtpConfig } from './smtp/ionos-smtp';
+import { createResendAdapter } from './email/resend';
 import { PeriodicConsumer } from './subscriptions/periodic-consumer';
 import { PriceDataService } from './price-data.service';
 import { subscriptionClientIp } from './subscriptions/request-security';
+
+export function groupedPriceTransport(env: NodeJS.ProcessEnv) {
+  if (env.SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED !== 'true') return null;
+  const resend = createResendAdapter(env);
+  return { async send(message: Parameters<typeof resend.send>[0]) { return (await resend.send(message)).status; } };
+}
 
 @Injectable()
 export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
@@ -29,11 +35,11 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
     await this.pool.query(endpointRateLimitSchema);
     await migrateConfirmationAttempts(this.pool);
     if (!this.confirmationMail && process.env.SUBSCRIPTION_CONFIRMATION_ENABLED === 'true') {
-      const smtp = createIonosSmtpAdapter(readIonosSmtpConfig(process.env));
+      const resend = createResendAdapter(process.env);
       if (!process.env.WEB_ORIGIN) throw new Error('WEB_ORIGIN is required for confirmation links.');
       this.confirmationMail = new ConfirmationMail(
         new PostgresConfirmationReservation(this.pool, preparePendingForMail),
-        { async send(message) { return (await smtp.send(message)).status; } },
+        { async send(message) { return (await resend.send(message)).status; } },
         process.env.WEB_ORIGIN,
       );
     }
@@ -178,6 +184,9 @@ export class SubscriptionsController {
 
 @Module({
   controllers: [SubscriptionsController],
-  providers: [SubscriptionsService, PriceDataService, PeriodicConsumer],
+  providers: [
+    SubscriptionsService, PriceDataService, PeriodicConsumer,
+    { provide: 'GROUPED_PRICE_TRANSPORT', useFactory: () => groupedPriceTransport(process.env) },
+  ],
 })
 export class SubscriptionsModule {}
