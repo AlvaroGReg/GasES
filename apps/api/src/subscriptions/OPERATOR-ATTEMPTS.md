@@ -14,11 +14,8 @@ SMTP was called or accepted the message. `uncertain` likewise means acceptance
 is unknown. Neither age, a process restart, a missing advisory lock, nor absence
 of a delivery report proves non-acceptance. SMTP acceptance is not final delivery.
 
-The current implementation uses `subscription_mail_attempts` for confirmation
-and grouped price mail; `alert_dispatch_attempts` contains legacy threshold
-attempts. Both tables can block a recipient. The legacy standalone consumer is
-not approved for real alerts. Attempt details can contain personal data; legacy
-`message` may also contain content. Never log addresses, message bodies, tokens,
+The implementation uses `subscription_mail_attempts` for confirmation and
+grouped price mail. Attempt details can contain personal data. Never log addresses, message bodies, tokens,
 or token-bearing links, and restrict case records and database access accordingly.
 
 ## Read-only inventory
@@ -37,10 +34,6 @@ SELECT 'subscription_mail_attempts' AS attempt_table, id::text AS attempt_id,
        kind, outcome AS state, created_at
 FROM subscription_mail_attempts
 WHERE outcome IN ('reserved', 'uncertain')
-UNION ALL
-SELECT 'alert_dispatch_attempts', id::text, 'legacy_threshold', status, created_at
-FROM alert_dispatch_attempts
-WHERE status IN ('reserved', 'uncertain')
 ORDER BY created_at, attempt_table, attempt_id;
 
 COMMIT;
@@ -61,9 +54,7 @@ WHERE attempt_id = '00000000-0000-0000-0000-000000000000'::uuid;
 COMMIT;
 ```
 
-For a legacy attempt, inspect `snapshot_id`, `status`, `created_at` and
-`finished_at` by its inventory ID; do not select `email` or `message` in routine
-inventory. If recipient identification is genuinely necessary for provider
+If recipient identification is genuinely necessary for provider
 investigation, use a separately authorized private channel and minimize access.
 The inventory is a point-in-time view; re-read state before any escalation.
 
@@ -96,6 +87,5 @@ Never resend the same confirmation, threshold, or summary message, even after
 definite rejection. Future eligible events or periods are distinct messages;
 normal catch-up and cadence rules still apply after a legitimate resolution.
 Unresolved attempts are not automatically pruned. Resolved details are eligible
-for pruning 90 days after resolution; legacy details without a verifiable durable
-reservation are retained. Preserve deduplication and scheduling ledgers. Inactive
+for pruning 90 days after resolution. Preserve deduplication and scheduling ledgers. Inactive
 subscription retention is unaffected.

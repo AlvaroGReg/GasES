@@ -8,7 +8,7 @@ import { ensureDatabaseSchema } from '@gases/database';
 import { Pool } from 'pg';
 import { SubscriptionsController, SubscriptionsService } from '../subscriptions';
 import { PriceDataService } from '../price-data.service';
-import { DISPATCH_ATTEMPTS_SCHEMA } from '../alert-dispatch/consumer.module';
+import { DISPATCH_RESERVATIONS_SCHEMA } from '../alert-dispatch/consumer.module';
 import { PostgresDispatchData } from '../alert-dispatch/data';
 import { PostgresDispatchStore } from '../alert-dispatch/store';
 import { preparePendingForMail } from './configuration-repository';
@@ -34,7 +34,7 @@ test('HTTP subscription through grouped notifications and cancellation with Post
     await pool.query(creationRateLimitSchema);
     await pool.query(endpointRateLimitSchema);
     await migrateConfirmationAttempts(pool);
-    await pool.query(DISPATCH_ATTEMPTS_SCHEMA);
+    await pool.query(DISPATCH_RESERVATIONS_SCHEMA);
     await migratePeriodicStore(pool);
 
     const messages: Array<{ to: string; subject: string; text: string }> = [];

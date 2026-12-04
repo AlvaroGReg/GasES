@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, Op
 import { Pool } from 'pg';
 import { PriceDataService } from '../price-data.service';
 import { migratePeriodicStore, PostgresPeriodicStore } from './periodic-store';
-import { SummaryTransport } from './periodic-scheduler';
+import { ConfirmationOutcome } from './confirmation-mail';
 import { PostgresDispatchStore } from '../alert-dispatch/store';
 import { PostgresDispatchData } from '../alert-dispatch/data';
 import { GroupedScheduler } from './grouped-scheduler';
@@ -22,7 +22,9 @@ export class PeriodicConsumer implements OnApplicationBootstrap, OnModuleDestroy
   private running: Promise<void> | null = null;
 
   constructor(private readonly prices: PriceDataService,
-    @Optional() @Inject('GROUPED_PRICE_TRANSPORT') private readonly transport?: SummaryTransport) {}
+    @Optional() @Inject('GROUPED_PRICE_TRANSPORT') private readonly transport?: {
+      send(message: { to: string; subject: string; text: string }): Promise<ConfirmationOutcome>;
+    }) {}
 
   async onApplicationBootstrap(): Promise<void> {
     if (!this.transport) return;
