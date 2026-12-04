@@ -14,10 +14,27 @@ corepack pnpm dev
 
 `pnpm dev` starts PostgreSQL, the API, the frontend, and the worker with Docker Compose Watch enabled. Source changes are synchronized into the app containers; changes to package manifests rebuild them.
 
-Run the worker's automated tests with `corepack pnpm --filter @gases/worker test`.
-Run the API's isolated tests with `corepack pnpm --filter @gases/api test`. To
-run the additional PostgreSQL integration test, set `TEST_DATABASE_URL` to a
-disposable dedicated database; the test creates tables and updates test data.
+Run the worker's automated tests with `corepack pnpm --filter @gases/worker test`
+and the API's tests with `corepack pnpm --filter @gases/api test`. PostgreSQL
+integration tests are skipped unless `TEST_DATABASE_URL` is set in the test
+process. Use a **dedicated disposable database**, never `gases_dev` or another
+database containing data you need: tests can create schemas and tables, change
+data, and delete their test schemas. A project `.env` file is not automatically
+loaded into the test process by pnpm.
+
+For example, after creating a disposable database on the local PostgreSQL
+instance, run the API suite from PowerShell with a connection URL for that
+database:
+
+```powershell
+$env:TEST_DATABASE_URL = 'postgres://gases:gases_dev@localhost:5432/gases_test'
+corepack pnpm --filter @gases/api test
+Remove-Item Env:TEST_DATABASE_URL
+```
+
+Replace the example credentials and database name as needed. Check the test
+summary for skipped tests. The grouped dispatch integration and its remaining
+verification work are described in [Alert dispatch integration](apps/api/src/alert-dispatch/INTEGRATION.md).
 
 **Subscriptions and alerts are not ready for real subscribers.** Integration,
 recovery and concurrency safeguards still need to be completed and verified,

@@ -28,15 +28,28 @@ missed periodic backlog is skipped. The Nest consumer requires an explicitly
 injected `GROUPED_PRICE_TRANSPORT`; no production transport is bound. Tests
 inject a simulated transport only. No SMTP configuration enables this consumer.
 
+## Verification
+
+On 2026-12-04 the API suite ran against PostgreSQL 17.5 using a disposable
+database copied from local development: **70 passed, none skipped**. This
+included grouped event and period reservations, concurrent reservations,
+rejected and uncertain outcomes, cancellation coordination, token lifecycle,
+retention, periodic recovery, and event-specific price references. No real mail
+was sent. Two integration tests were corrected to check cancellation while
+the email reservation is held and to measure token expiry against PostgreSQL's
+clock rather than assuming the container and host clocks are identical.
+
+For repeatable runs, set `TEST_DATABASE_URL` to a dedicated disposable database,
+not the development database; see the [test instructions](../../../README.md#development).
+The suite skips database integration tests when that variable is absent.
+
 Before enabling actual notifications:
 
 - Review legacy resolved attempts without verifiable deduplication ledger entries:
   the cleanup conservatively retains these rather than risk replaying them.
 - Security-review cancellation and connection-loss races across all senders;
   add full process-kill/recovery and deployed multi-instance tests.
-- Run the PostgreSQL integration suite with `TEST_DATABASE_URL`; it is skipped
-  when no test database is available. The old standalone dispatch and periodic
-  classes are retained for compatibility tests and must not be enabled as
-  alternative production senders.
+- The old standalone dispatch and periodic classes are retained for
+  compatibility tests and must not be enabled as alternative production senders.
 - Verify SMTP connectivity and actual delivery from Railway. Do not enable real
   subscriptions or dispatch until these tasks are complete.

@@ -55,12 +55,12 @@ test('durable reservations respect confirmation, cancellation and unresolved del
       assert.equal(next?.snapshotId, equal);
       assert.equal(next?.createdAt.toISOString(), '2026-01-02T00:00:00.000Z');
       assert.equal(next?.retrievedAt.toISOString(), '2026-01-03T00:00:00.000Z');
-      await assert.rejects(repository.cancel(token), CancellationUnavailableError);
       assert.equal(await store.reserve(before, message, new Date()), null);
       assert.equal(await store.reserve(equal, message, new Date()), null);
       assert.equal(await store.reserve(first, { ...message, email: 'other@example.com' }, new Date()), null);
       const attempt = await store.reserve(first, message, new Date());
       assert.ok(attempt);
+      await assert.rejects(repository.cancel(token), CancellationUnavailableError);
       assert.equal(await store.reserve(second, message, new Date()), null);
       await store.finishAttempt(attempt, 'accepted', new Date());
       assert.equal(await store.reserve(first, message, new Date()), null);

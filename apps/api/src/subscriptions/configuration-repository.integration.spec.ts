@@ -82,10 +82,12 @@ test('token lifecycle serializes replacement, confirmation and cancellation with
     await repository.replacePending(config, tokens('a', 'b'));
     await repository.replacePending(config, tokens('c', 'd'));
     assert.equal(await repository.confirm('a'.repeat(64)), false);
-    const row = (await pool.query('SELECT * FROM subscription_configurations')).rows[0];
+    const row = (await pool.query(`SELECT *,
+      EXTRACT(EPOCH FROM (confirmation_expires_at - clock_timestamp())) * 1000 AS remaining_ms
+      FROM subscription_configurations`)).rows[0];
     assert.equal(row.confirmation_token_hash, 'c'.repeat(64));
     assert.equal(row.cancellation_token_hash, 'd'.repeat(64));
-    const lifetime = new Date(row.confirmation_expires_at).getTime() - Date.now();
+    const lifetime = Number(row.remaining_ms);
     assert.ok(lifetime > 23 * 60 * 60 * 1000 && lifetime <= 24 * 60 * 60 * 1000);
     await pool.query("UPDATE subscription_configurations SET confirmation_expires_at = now() - interval '1 second'");
     assert.equal(await repository.confirm('c'.repeat(64)), false);
