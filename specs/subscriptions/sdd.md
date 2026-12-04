@@ -38,7 +38,7 @@ For each threshold scope, evaluate a newly updated reference against that scope'
 
 Evaluate calculations using backend values, not two-decimal display prices. Historical backfill, failed queries, and invalid live data must not trigger threshold notifications. Discard ingestion signals more than 48 hours after their creation or dated in the future. This limit concerns our own signal creation time, not the source timestamp; preserve the latter for provenance without guessing its time zone. Provincial threshold triggers additionally require the provincial calendar-date eligibility described above.
 
-Do not apply the former global seven-day cooldown: send qualifying threshold alerts on each eligible new update. Group threshold alerts and periodic updates that coincide at send time into one email for the address. An uncertain SMTP acceptance must not be automatically retried.
+Do not apply the former global seven-day cooldown: send qualifying threshold alerts on each eligible new update. Group threshold alerts and periodic updates that coincide at send time into one email for the address. Uncertain provider acceptance must not be automatically retried.
 
 ## Periodic updates
 
@@ -47,12 +47,12 @@ Do not apply the former global seven-day cooldown: send qualifying threshold ale
 - A periodic update is not conditional on the price meeting a threshold or on a price changing. Show the most recent available reference for the selected scope with its own source date; clearly indicate stale data. If there has never been a reference, explicitly say it is unavailable without assigning a price or date.
 - Periodic updates do not transform an old reference into new data and do not turn a backfill into a threshold trigger.
 - Send due updates even if ingestion fails, is missed, or has not completed by the summary run, using the latest available reference. The summary run does not wait indefinitely for ingestion; a later successful ingestion may independently trigger a threshold alert.
-- Persist due periods and coordinate concurrent schedulers. If the backend is unavailable at a scheduled run, on recovery send at most one catch-up update per selected scope, using the latest reference; skip additional missed periods rather than replaying a backlog. Keep the original cadence anchor rather than shifting the schedule after a delay. Group scopes due together where possible. Never automatically retry an attempt whose SMTP acceptance is uncertain, including during catch-up; record and investigate it before further sends to that address.
+- Persist due periods and coordinate concurrent schedulers. If the backend is unavailable at a scheduled run, on recovery send at most one catch-up update per selected scope, using the latest reference; skip additional missed periods rather than replaying a backlog. Keep the original cadence anchor rather than shifting the schedule after a delay. Group scopes due together where possible. Never automatically retry an attempt whose provider acceptance is uncertain, including during catch-up; record and investigate it before further sends to that address.
 - The worker remains responsible for ingestion only. The backend owns the independent summary scheduler and sending.
 
-## SMTP outcomes and retries
+## Email provider outcomes and retries
 
-Classify a send as accepted only when SMTP acceptance is definite, rejected only when non-acceptance is definite, and uncertain otherwise, including unclassified exceptions and interrupted sends. Acceptance means the SMTP server accepted the message, not proof of final delivery.
+Classify a send as accepted only when provider acceptance is definite, rejected only when non-acceptance is definite, and uncertain otherwise, including unclassified exceptions, timeouts and interrupted requests. Acceptance means the provider accepted the message, not proof of final delivery. Resend's HTTPS API is the selected initial transport; its integration and the interpretation of its specific responses must be verified before enabling real subscriptions.
 
 Do not automatically retry the same confirmation, threshold, or summary message, including after a definite rejection. Record the outcome and make failures visible to operators without logging email addresses or message contents. A later eligible threshold event or summary period is a new message and can be attempted; a user may submit a new confirmation request. Do not reclassify a failed summary as sent. A rejected summary period does not move the cadence anchor or generate catch-up retries. A `reserved` or uncertain attempt blocks further sends to the address until an operator reviews and resolves it; this takes precedence over normal cadence. Do not impose a sending quota or batching cap.
 
@@ -70,7 +70,7 @@ The header action and Home callout lead to a dedicated subscription page. The fo
 
 The backend owns eligibility validation, active-email uniqueness, confirmation and cancellation, reference evaluation, periodic scheduling, dispatch, and persistent notification state. It must enforce the rules even when a client bypasses the form. Coordinate cancellation and sending to avoid dispatching a configuration after cancellation is confirmed. Provincial eligibility uses calendar dates without a source time zone; the 48-hour dispatch check uses the creation time of our ingestion signal.
 
-Keep the existing safety requirements: durable ingestion signals, duplicate prevention and concurrency coordination, SMTP outcome recording, no automatic retry when acceptance is uncertain, and verified SMTP delivery before real subscriptions are enabled. See [Technical Architecture](../../tech.md).
+Keep the existing safety requirements: durable ingestion signals, duplicate prevention and concurrency coordination, provider outcome recording, no automatic retry when acceptance is uncertain, and verified delivery from Railway before real subscriptions are enabled. See [Technical Architecture](../../tech.md).
 
 ### Target API contract
 
@@ -117,7 +117,7 @@ Limit confirmation and cancellation POSTs independently to **20 per IP per hour 
 - Daily and weekly updates include the latest available reference even if unchanged, with its actual date and an appropriate stale or unavailable indication.
 - A failed or missing ingestion does not prevent a due summary; scheduler recovery sends no backlog of missed updates.
 - A province that ages out is unavailable for new provincial subscriptions, but an existing preference is preserved and can resume when qualifying data returns.
-- Qualifying notifications that coincide are grouped, and uncertain SMTP outcomes are not automatically retried.
+- Qualifying notifications that coincide are grouped, and uncertain provider outcomes are not automatically retried.
 - Rejected messages are recorded as failures and are not retried for the same event or summary period; a new eligible period can send.
 - Resolved attempt details are deleted after 90 days without enabling duplicate sends; unresolved attempts remain until reviewed.
 - A duplicate or throttled creation request never reveals whether the address is active, and an email-specific throttle does not invalidate an existing pending link.

@@ -38,7 +38,7 @@ verification work are described in [Alert dispatch integration](apps/api/src/ale
 
 **Subscriptions and alerts are not ready for real subscribers.** Integration,
 recovery and concurrency safeguards still need to be completed and verified,
-and actual SMTP delivery from Railway has not been tested. Do not enable them
+and Resend HTTPS delivery from Railway has not been implemented or tested. Do not enable them
 for real subscribers. The intended behavior is described in the
 [Subscriptions SDD](specs/subscriptions/sdd.md).
 
@@ -98,16 +98,15 @@ functionality is in place and does not block development or subscriptions. The s
 restore verification remain to be decided. A daily dump cannot recover changes
 made after the latest successful backup.
 
-For a future controlled SMTP test, the API service will require `SMTP_USERNAME`,
-`SMTP_PASSWORD`, and `SMTP_FROM` as Railway secrets; the username and sender
-must be the same mailbox. The adapter fixes the host to `smtp.ionos.es`, port
-`465`, with TLS. These are not `IONOS_HOSTING_MCP_TOKEN`. Do not configure them,
-deploy, send a real test, or enable subscriptions without the owner's separate
-authorization. Agree a recipient and obtain confirmation of receipt first.
+Resend's HTTPS API is the selected email transport, but it is not implemented
+yet. Keep its API key in Railway secrets and verify the sender domain after
+inspecting existing DNS records; do not replace IONOS MX records. The existing
+IONOS SMTP adapter is not suitable for Railway Hobby and must remain disabled.
+Agree a test recipient and verify actual delivery from Railway before enabling
+real subscriptions.
 
-Confirmation delivery is disabled by default, and the alert dispatcher cannot
-currently be enabled. Do not enable real subscriptions until the integration
-and verification work is complete. SMTP acceptance means the server accepted a
-message, not that it was delivered. The intended handling of failed and
+Confirmation and price delivery are disabled by default. Do not enable real
+subscriptions until the Resend integration and verification work is complete.
+Provider acceptance does not mean that a message was delivered. The intended handling of failed and
 uncertain sends is documented in the
 [Subscriptions SDD](specs/subscriptions/sdd.md).
