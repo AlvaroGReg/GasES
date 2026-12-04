@@ -3,7 +3,38 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { SubscriptionsController, SubscriptionsService } from './subscriptions';
+import { groupedPriceTransport, SubscriptionsController, SubscriptionsService } from './subscriptions';
+import { MailOutcome, ResendAdapter } from './email/resend';
+
+test('price transport is disabled by default and validates Resend configuration when enabled', () => {
+  assert.equal(groupedPriceTransport({}), null);
+  assert.equal(groupedPriceTransport({ SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED: 'false' }), null);
+  assert.throws(() => groupedPriceTransport({ SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED: 'true' }), /RESEND_API_KEY/);
+  assert.ok(groupedPriceTransport({ SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED: 'true',
+    RESEND_API_KEY: 're_test', RESEND_FROM: 'sender@example.com' }));
+});
+
+test('price transport forwards Resend outcomes without retrying', async () => {
+  const original = ResendAdapter.prototype.send;
+  const outcomes: MailOutcome[] = [
+    { status: 'accepted' }, { status: 'rejected', responseCode: 550 }, { status: 'uncertain' },
+  ];
+  let calls = 0;
+  ResendAdapter.prototype.send = async () => outcomes[calls++];
+  try {
+    const transport = groupedPriceTransport({
+      SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED: 'true',
+      RESEND_API_KEY: 're_test', RESEND_FROM: 'sender@example.com',
+    })!;
+    const message = { to: 'recipient@example.com', subject: 'Test', text: 'Test' };
+    assert.equal(await transport.send(message), 'accepted');
+    assert.equal(await transport.send(message), 'rejected');
+    assert.equal(await transport.send(message), 'uncertain');
+    assert.equal(calls, 3);
+  } finally {
+    ResendAdapter.prototype.send = original;
+  }
+});
 
 test('HTTP eligibility is no-store and creation stays unavailable without exposing tokens', async () => {
   let unavailable = false;

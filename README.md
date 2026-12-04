@@ -98,10 +98,11 @@ functionality is in place and does not block development or subscriptions. The s
 restore verification remain to be decided. A daily dump cannot recover changes
 made after the latest successful backup.
 
-Resend's HTTPS API is the selected email transport, but it is not implemented
-yet. Keep its API key in Railway secrets and verify the sender domain after
-inspecting existing DNS records; do not replace IONOS MX records. The existing
-IONOS SMTP adapter is not suitable for Railway Hobby and must remain disabled.
+Subscription mail uses Resend over HTTPS through the API. Configure
+`RESEND_API_KEY` as a Railway secret and set `RESEND_FROM`. Verify the sender
+domain after inspecting existing DNS records; do not replace IONOS MX records.
+Keep delivery disabled until sender verification and a controlled Railway
+delivery test are complete.
 Agree a test recipient and verify actual delivery from Railway before enabling
 real subscriptions.
 

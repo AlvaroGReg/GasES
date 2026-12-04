@@ -11,21 +11,20 @@ attempts block further sends to that email until an operator investigates.
 Delivery failures are not automatically retried. The API never returns a token.
 
 Confirmation delivery is **disabled by default**. The injectable transport is
-used by tests; no real email is sent by the tests. The current optional
-`SUBSCRIPTION_CONFIRMATION_ENABLED=true` configuration constructs the IONOS SMTP
-adapter, which is not the selected transport and cannot send from Railway Hobby.
-The selected Resend HTTPS integration is not implemented. Do not enable real
-subscriptions until that integration, actual delivery from Railway and the
-remaining production safeguards below are verified. `WEB_ORIGIN` must be HTTPS
+used by tests; no real email is sent by the tests. The optional
+`SUBSCRIPTION_CONFIRMATION_ENABLED=true` configuration constructs the Resend
+HTTPS adapter, requiring `RESEND_API_KEY` and `RESEND_FROM`. Do not enable real
+subscriptions until actual delivery from Railway and the remaining production
+safeguards below are verified. `WEB_ORIGIN` must be HTTPS
 except for localhost development. Never log request bodies, email
 addresses, tokens, or token-bearing links at the proxy, API, or analytics layer.
 All subscription routes require HTTPS (except local development) and return
 `Cache-Control: no-store`, including malformed requests.
 
 Price notifications are also **disabled by default**. Setting
-`SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED=true` currently binds the grouped
-scheduler to the IONOS SMTP adapter, not Resend. Leave it disabled until the
-selected HTTPS transport and the checks below are complete.
+`SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED=true` binds the grouped scheduler to
+the same Resend HTTPS adapter. Leave it disabled until the checks below are
+complete.
 
 The fixed one-hour windows default to 10 creation requests per IP, 3 per
 normalized email, and 20 per IP independently for confirmation and
@@ -75,7 +74,7 @@ remaining integration and operational work: verify startup migrations and schedu
 the deployed topology, validate cancellation races and recovery across actual
 process restarts and instances, and provide operator tooling for inspecting and
 resolving uncertain attempts without retrying them. Confirm that HTTPS, trusted
-proxy configuration and logging protections meet the SDD. Implement Resend HTTPS,
-verify the account and sender domain, and arrange a controlled Railway delivery
+proxy configuration and logging protections meet the SDD. Verify the Resend
+account and sender domain, and arrange a controlled Railway delivery
 test with the API key stored as a secret. Do not enable user alerts until that
 test succeeds. No real mail or credentials are required for the automated tests.
