@@ -112,7 +112,7 @@ test('real dispatchers serialize live events, deduplicate replays and respect ca
     await pool.query('INSERT INTO subscription_cancellation_tokens VALUES ($1, $2)', [activeId, token]);
 
     const sourceDate = `${String(now.getUTCDate()).padStart(2, '0')}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${now.getUTCFullYear()} 12:00:00`;
-    const liveUrl = 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
+    const liveUrl = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
     async function snapshot(province: string, price: number, offset: number, signal: boolean): Promise<string> {
       const time = new Date(now.getTime() + offset);
       const result = await pool!.query<{ id: string }>(`

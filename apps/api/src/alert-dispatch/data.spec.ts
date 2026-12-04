@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { PostgresDispatchData } from './data';
 
-const liveUrl = 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
+const liveUrl = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
 const event = { snapshotId: '42', createdAt: new Date('2026-11-30T12:00:00Z'), retrievedAt: new Date('2026-11-30T12:00:00Z') };
 const valid = {
   source_date: '30/11/2026 12:34:56', payload_date: '30/11/2026 12:34:56',

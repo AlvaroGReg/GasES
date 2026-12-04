@@ -6,7 +6,7 @@ interface Database {
   query(text: string, values: any[]): Promise<{ rows: any[] }>;
 }
 
-const LIVE_URL = 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
+const LIVE_URL = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
 
 // Validate the source wall clock as a calendar value, without assigning a zone.
 function validSourceDate(value: string): boolean {

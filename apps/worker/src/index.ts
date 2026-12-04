@@ -3,7 +3,7 @@ import { ensureDatabaseSchema, persistGeoportalDataset } from '@gases/database';
 import { ingestDataset } from './geoportal';
 
 const GEOPORTAL_URL =
-  'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
+  'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProducto/7';
 const REQUEST_TIMEOUT_MS = 30_000;
 const DATABASE_URL = process.env.DATABASE_URL;
 
