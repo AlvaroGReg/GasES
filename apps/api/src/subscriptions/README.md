@@ -50,7 +50,8 @@ be verified. Event reservations and period high-water marks are not pruned.
 An operator must investigate a reserved or uncertain attempt before resolving
 it, establish that no send remains in flight, and record a definite outcome
 and resolution time only when supported by evidence. Do not retry the same
-message; otherwise retain the unresolved record. Operator tooling and
+message; otherwise retain the unresolved record. See the read-only
+[operator investigation procedure](OPERATOR-ATTEMPTS.md). Operator resolution tooling and
 production recovery/concurrency verification remain pending. The legacy
 standalone threshold formatter has no cancellation link and must not be enabled.
 Do not enable real alerts until recovery and concurrency have been verified and

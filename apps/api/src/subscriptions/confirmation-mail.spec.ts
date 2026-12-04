@@ -60,8 +60,10 @@ test('commits the durable reservation before sending and records outcomes withou
       async query(sql: string, params: unknown[] = []) {
         queries.push(sql);
         values.push(params);
-        return { rowCount: 0 };
+        return { rowCount: sql.includes('UPDATE subscription_mail_attempts') ? 1 : 0, rows: [{ unlocked: true }] };
       },
+      on() {},
+      removeListener() {},
       release() {},
     };
     const pool = { async connect() { return client; } } as unknown as Pool;
@@ -88,7 +90,9 @@ test('blocked and active addresses do not alter pending state or send', async ()
     let prepared = 0;
     let sent = 0;
     const client = {
-      async query(sql: string) { return { rowCount: sql.startsWith('SELECT 1 FROM subscription_mail_attempts') && blocked ? 1 : 0 }; },
+      async query(sql: string) { return { rowCount: sql.startsWith('SELECT 1 FROM subscription_mail_attempts') && blocked ? 1 : 0, rows: [{ unlocked: true }] }; },
+      on() {},
+      removeListener() {},
       release() {},
     };
     const repo = new PostgresConfirmationReservation(

@@ -66,6 +66,9 @@ export class PostgresConfirmationReservation implements ConfirmationReservation 
     let locked = false;
     let transaction = false;
     let destroy = false;
+    let connectionLost = false;
+    const onError = () => { connectionLost = true; };
+    client.on('error', onError);
     try {
       await client.query(`SELECT pg_advisory_lock(${lockSql})`, [email]);
       locked = true;
@@ -85,6 +88,7 @@ export class PostgresConfirmationReservation implements ConfirmationReservation 
       await client.query("INSERT INTO subscription_mail_attempts (id, email, kind, outcome) VALUES ($1, $2, 'confirmation', 'reserved')", [id, email]);
       await client.query('COMMIT');
       transaction = false;
+      if (connectionLost) throw new Error('Email lock connection was lost');
       let outcome: ConfirmationOutcome = 'uncertain';
       try {
         const result = await send();
@@ -92,9 +96,11 @@ export class PostgresConfirmationReservation implements ConfirmationReservation 
       } catch {
         // Any unclassified transport failure has uncertain SMTP acceptance.
       }
-      await client.query(`UPDATE subscription_mail_attempts SET outcome = $2,
+      if (connectionLost) throw new Error('Email lock connection was lost');
+      const updated = await client.query(`UPDATE subscription_mail_attempts SET outcome = $2,
         resolved_at = CASE WHEN $2 IN ('accepted', 'rejected') THEN now() ELSE NULL END
         WHERE id = $1 AND outcome = 'reserved'`, [id, outcome]);
+      if (updated.rowCount !== 1) throw new Error('Confirmation mail reservation was not resolved');
       if (outcome !== 'accepted') Logger.warn(`Confirmation mail ${outcome}; inspect durable state.`, 'SubscriptionMail');
     } catch (error) {
       if (transaction) {
@@ -102,10 +108,15 @@ export class PostgresConfirmationReservation implements ConfirmationReservation 
       }
       throw error;
     } finally {
-      if (locked) {
-        try { await client.query(`SELECT pg_advisory_unlock(${lockSql})`, [email]); }
+      destroy ||= connectionLost;
+      if (locked && !destroy) {
+        try {
+          const result = await client.query<{ unlocked: boolean }>(`SELECT pg_advisory_unlock(${lockSql}) AS unlocked`, [email]);
+          if (!result.rows[0]?.unlocked) destroy = true;
+        }
         catch { destroy = true; }
       }
+      client.removeListener('error', onError);
       client.release(destroy);
     }
   }

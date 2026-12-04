@@ -72,14 +72,21 @@ export class PostgresPeriodicStore {
     const client = await this.pool.connect();
     let locked = false;
     let destroy = false;
+    let connectionLost = false;
+    const onError = () => { connectionLost = true; };
+    client.on('error', onError);
     try {
       const result = await client.query<{ locked: boolean }>(
         `SELECT pg_try_advisory_lock(${schedulerLock}) AS locked`,
       );
       locked = result.rows[0]?.locked === true;
-      return locked ? await run() : null;
+      if (!locked) return null;
+      const value = await run();
+      if (connectionLost) throw new Error('Scheduler lock connection was lost');
+      return value;
     } finally {
-      if (locked) {
+      destroy ||= connectionLost;
+      if (locked && !destroy) {
         try {
           const result = await client.query<{ unlocked: boolean }>(
             `SELECT pg_advisory_unlock(${schedulerLock}) AS unlocked`,
@@ -87,6 +94,7 @@ export class PostgresPeriodicStore {
           if (!result.rows[0]?.unlocked) destroy = true;
         } catch { destroy = true; }
       }
+      client.removeListener('error', onError);
       client.release(destroy);
     }
   }
@@ -139,6 +147,9 @@ export class PostgresPeriodicStore {
     let locked = false;
     let transaction = false;
     let destroy = false;
+    let connectionLost = false;
+    const onError = () => { connectionLost = true; };
+    client.on('error', onError);
     try {
       await client.query(`SELECT pg_advisory_lock(${emailLock})`, [email]);
       locked = true;
@@ -191,6 +202,7 @@ export class PostgresPeriodicStore {
       }
       await client.query('COMMIT');
       transaction = false;
+      if (connectionLost) throw new Error('Email lock connection was lost');
       let outcome: ConfirmationOutcome = 'uncertain';
       try {
         const result = await send({ cancellationToken, scopes: reserved });
@@ -198,9 +210,11 @@ export class PostgresPeriodicStore {
       } catch {
         // A thrown transport error does not establish non-acceptance.
       }
-      await client.query(`UPDATE subscription_mail_attempts SET outcome = $2,
+      if (connectionLost) throw new Error('Email lock connection was lost');
+      const updated = await client.query(`UPDATE subscription_mail_attempts SET outcome = $2,
         resolved_at = CASE WHEN $2 IN ('accepted', 'rejected') THEN now() ELSE NULL END
         WHERE id = $1 AND outcome = 'reserved'`, [id, outcome]);
+      if (updated.rowCount !== 1) throw new Error('Summary mail reservation was not resolved');
       if (outcome !== 'accepted') Logger.warn(`Summary mail ${outcome}; inspect durable state.`, 'SubscriptionMail');
       return { status: 'attempted', outcome, scopes: reserved };
     } catch (error) {
@@ -209,7 +223,8 @@ export class PostgresPeriodicStore {
       }
       throw error;
     } finally {
-      if (locked) {
+      destroy ||= connectionLost;
+      if (locked && !destroy) {
         try {
           const result = await client.query<{ unlocked: boolean }>(
             `SELECT pg_advisory_unlock(${emailLock}) AS unlocked`, [email],
@@ -217,6 +232,7 @@ export class PostgresPeriodicStore {
           if (!result.rows[0]?.unlocked) destroy = true;
         } catch { destroy = true; }
       }
+      client.removeListener('error', onError);
       client.release(destroy);
     }
   }

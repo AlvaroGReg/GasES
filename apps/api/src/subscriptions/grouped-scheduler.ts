@@ -45,37 +45,63 @@ export class GroupedScheduler {
         if (periods.length) due.set(configuration.id, periods);
       }
 
-      for (;;) {
-        const event = await this.events.nextEvent();
-        if (!event) break;
+      const processEvent = async (event: DispatchEvent, includeSummaries = false) => {
         if (!this.isFresh(event) || !await this.data.validLiveEvent(event)) {
           await this.events.finishEvent(event.snapshotId, 'expired');
-          continue;
+          return;
         }
         const references = await this.data.references(event);
         const messages = qualifyingMessages(subscriptions, references, event, this.clock());
-        for (const message of messages) {
-          const configuration = subscriptions.find(item => item.id === message.alerts[0]?.subscriptionId);
-          if (!configuration || !this.isFresh(event)) continue;
-          const periods = due.get(configuration.id) ?? [];
-          await this.reservations.reserveAndSend(configuration, [event.snapshotId], periods, this.clock(),
+        const results = await Promise.allSettled(subscriptions.map(async configuration => {
+          const message = messages.find(item => item.alerts[0]?.subscriptionId === configuration.id);
+          const alert = message && this.isFresh(event) ? message : null;
+          const periods = includeSummaries ? due.get(configuration.id) ?? [] : [];
+          if (!alert && !periods.length) return;
+          await this.reservations.reserveAndSend(configuration, alert ? [event.snapshotId] : [], periods, this.clock(),
             reservation => {
-              const eligibleAlert = reservation.snapshotIds.length > 0 && this.isFresh(event) &&
+              const eligibleAlert = !!alert && reservation.snapshotIds.length > 0 && this.isFresh(event) &&
                 qualifyingMessages([configuration], references, event, this.clock()).length > 0;
               if (!eligibleAlert && !reservation.scopes.length) return Promise.resolve('rejected');
-              return this.send(configuration, eligibleAlert ? message : null, reservation, this.clock());
+              return this.send(configuration, eligibleAlert ? alert : null, reservation, this.clock());
             });
           // A subsequent attempt rechecks the durable high-water mark under the email lock.
-          due.delete(configuration.id);
-        }
+          if (includeSummaries) due.delete(configuration.id);
+        }));
+        const failure = results.find(result => result.status === 'rejected');
+        if (failure?.status === 'rejected') throw failure.reason;
         await this.events.finishEvent(event.snapshotId, this.isFresh(event) ? 'complete' : 'expired');
+      };
+
+      // Give the oldest event one opportunity to group with due summaries, but
+      // never drain the event queue before attempting the remaining summaries.
+      // On failure leave the event pending; durable reservations prevent replay.
+      let firstError: unknown;
+      let firstFailed = false;
+      try {
+        const event = await this.events.nextEvent();
+        if (event) await processEvent(event, true);
+      } catch (error) {
+        firstFailed = true;
+        firstError = error;
       }
 
-      for (const configuration of subscriptions) {
+      const summaries = await Promise.allSettled(subscriptions.map(async configuration => {
         const periods = due.get(configuration.id);
-        if (!periods?.length) continue;
+        if (!periods?.length) return;
         await this.reservations.reserveAndSend(configuration, [], periods, this.clock(),
           reservation => this.send(configuration, null, reservation, now));
+      }));
+      const summaryError = summaries.find(result => result.status === 'rejected');
+      if (firstFailed) throw firstError;
+      if (summaryError?.status === 'rejected') throw summaryError.reason;
+
+      // Yield at the next UTC day so a continuously replenished queue cannot
+      // prevent the next run from discovering newly due summary periods.
+      const day = now.toISOString().slice(0, 10);
+      while (this.clock().toISOString().slice(0, 10) === day) {
+        const event = await this.events.nextEvent();
+        if (!event) break;
+        await processEvent(event);
       }
     });
   }
