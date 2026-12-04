@@ -1,21 +1,3 @@
-import { isIP } from 'node:net';
-
-// Accept only explicit addresses or CIDRs, never Express shortcuts or hop counts.
-export function trustedProxies(value: string | undefined): string[] {
-  if (value === undefined || value.trim() === '') return [];
-  return value.split(',').map((part) => {
-    const entry = part.trim();
-    const pieces = entry.split('/');
-    const version = isIP(pieces[0]);
-    const prefix = pieces[1];
-    if (!version || pieces.length > 2 || (prefix !== undefined &&
-      (!/^(0|[1-9]\d*)$/.test(prefix) || Number(prefix) > (version === 4 ? 32 : 128)))) {
-      throw new Error('TRUSTED_PROXIES must contain only IP addresses or CIDR ranges');
-    }
-    return entry;
-  });
-}
-
 type Request = { path: string; ip?: string; secure?: boolean; hostname?: string };
 type Response = {
   setHeader(name: string, value: string): void;

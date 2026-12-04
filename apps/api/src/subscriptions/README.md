@@ -19,12 +19,8 @@ used by tests; no real email is sent by the tests. The optional
 adapter and requires `WEB_ORIGIN` and the SMTP secrets. Do not enable it until
 SMTP connectivity and actual delivery from Railway are verified and the
 remaining production safeguards below are completed. `WEB_ORIGIN` must be HTTPS
-except for localhost development. Configure `TRUSTED_PROXIES` explicitly as
-comma-separated proxy addresses or ranges when terminating HTTPS at a proxy;
-otherwise forwarded headers are not trusted. Never log request bodies, email
+except for localhost development. Never log request bodies, email
 addresses, tokens, or token-bearing links at the proxy, API, or analytics layer.
-Only explicitly trusted IP addresses and CIDRs are accepted; never trust a public
-proxy range unless its operators overwrite client-supplied forwarding headers.
 All subscription routes require HTTPS (except local development) and return
 `Cache-Control: no-store`, including malformed requests.
 
