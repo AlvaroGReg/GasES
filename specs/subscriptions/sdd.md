@@ -4,7 +4,7 @@
 
 Define the agreed product behavior for creating, confirming, receiving, and cancelling gas oil C price subscriptions. This is the target design for frontend and backend developers, not a claim that the functionality is implemented. It supersedes earlier subscription rules, including the seven-day per-address email cooldown.
 
-The current API has an experimental, disabled-by-default subscription and dispatch implementation with a different model. It must be adapted and verified before this design is enabled for real users. Price calculation and source limitations remain as specified in [Technical Architecture](../../tech.md) and the [Frontend SDD](../frontend/sdd.md).
+The implementation must be verified before subscriptions are enabled for real users. Price calculation and source limitations remain as specified in [Technical Architecture](../../tech.md) and the [Frontend SDD](../frontend/sdd.md).
 
 ## Subscription configuration
 
@@ -74,7 +74,7 @@ Keep the existing safety requirements: durable ingestion signals, duplicate prev
 
 ### Target API contract
 
-These are target contracts, not the currently implemented legacy endpoints. Use JSON, reject unknown fields, and return `Cache-Control: no-store` on subscription and token responses. Require HTTPS outside local development. The frontend must not receive email addresses or tokens in error details or logs.
+Use JSON, reject unknown fields, and return `Cache-Control: no-store` on subscription and token responses. Require HTTPS outside local development. The frontend must not receive email addresses or tokens in error details or logs.
 
 | Route | Request and response |
 | --- | --- |

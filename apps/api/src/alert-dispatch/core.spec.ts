@@ -2,9 +2,9 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { EventEmitter } from 'node:events';
 import { Pool } from 'pg';
-import { AlertDispatcher, qualifyingMessages } from './core';
-import { DispatchData, DispatchEvent, Subscription } from './contracts';
-import { DispatchStore, PostgresDispatchStore } from './store';
+import { qualifyingMessages } from './core';
+import { DispatchEvent, Subscription } from './contracts';
+import { PostgresDispatchStore } from './store';
 
 const now = new Date('2026-11-30T12:00:00Z');
 const event: DispatchEvent = { snapshotId: '1', createdAt: now, retrievedAt: now };
@@ -39,46 +39,6 @@ test('provincial trigger pauses at 30 days or future and resumes; periodic does 
 test('only updates after confirmation can trigger', () => {
   assert.equal(qualifyingMessages([{ ...subscription, confirmedAt: now }], refs, event, now).length, 0);
   assert.equal(qualifyingMessages([subscription], refs, { ...event, retrievedAt: new Date('2026-11-28T00:00:00Z') }, now).length, 0);
-});
-
-test('signal creation time governs expiry, including exact boundary and future', async () => {
-  for (const [offset, expected] of [[0, 1], [-48 * 3600000, 1], [-48 * 3600000 - 1, 0], [1, 0]] as const) {
-    let pending = true;
-    let sent = 0;
-    const e = { ...event, createdAt: new Date(now.getTime() + offset) };
-    const s = { ...subscription, confirmedAt: new Date('2026-11-01T00:00:00Z') };
-    const store: DispatchStore = {
-      async withExclusiveLock(work) { await work(); return true; },
-      async nextEvent() { return pending ? e : null; },
-      async reserve() { return '1'; }, async finishAttempt() {},
-      async finishEvent() { pending = false; },
-    };
-    const data: DispatchData = {
-      async eligibleSubscriptions() { return [s]; },
-      async references() { return { ...refs, national: { ...price, sourceDate: '01/01/2026 12:00:00' } }; },
-      async validLiveEvent() { return true; },
-    };
-    await new AlertDispatcher(store, data, { async send() { sent++; return 'accepted'; } },
-      { enabled: true }, () => now).run();
-    assert.equal(sent, expected);
-  }
-});
-
-test('invalid live events do not evaluate or send', async () => {
-  let pending = true;
-  const store: DispatchStore = {
-    async withExclusiveLock(work) { await work(); return true; },
-    async nextEvent() { return pending ? event : null; },
-    async reserve() { throw Error('unexpected'); }, async finishAttempt() { throw Error('unexpected'); },
-    async finishEvent(_id, status) { assert.equal(status, 'expired'); pending = false; },
-  };
-  const data: DispatchData = {
-    async eligibleSubscriptions() { throw Error('unexpected'); },
-    async references() { throw Error('unexpected'); },
-    async validLiveEvent() { return false; },
-  };
-  await new AlertDispatcher(store, data, { async send() { throw Error('unexpected'); } },
-    { enabled: true }, () => now).run();
 });
 
 test('lost lock connection fails closed and destroys its client', async () => {

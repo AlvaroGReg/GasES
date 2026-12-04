@@ -22,7 +22,6 @@ test('HTTP lifecycle sends only simulated confirmation and requires explicit act
     await pool.query(creationRateLimitSchema);
     await pool.query(endpointRateLimitSchema);
     await migrateConfirmationAttempts(pool);
-    await pool.query("CREATE TABLE alert_dispatch_attempts (status TEXT NOT NULL, email TEXT)");
     const messages: string[] = [];
     const mail = new ConfirmationMail(new PostgresConfirmationReservation(pool, preparePendingForMail), {
       async send(message) { messages.push(message.text); return 'accepted'; },

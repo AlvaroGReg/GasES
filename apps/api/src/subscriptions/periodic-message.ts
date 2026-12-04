@@ -28,7 +28,7 @@ export function renderSummary(
   return {
     subject: 'Resumen de precios de gasóleo C',
     text: [
-      `Resumen periódico: ${reasons}.`, nationalLine, provincialLine,
+      reasons ? `Resumen periódico: ${reasons}.` : null, nationalLine, provincialLine,
       'Los precios proceden de estaciones terrestres; la cobertura es limitada y puede no ser representativa. No son presupuestos de entrega. Contacta con tu distribuidor.',
       `Para cancelar, abre el enlace y confirma la acción: ${cancellationUrl}`,
     ].filter((line): line is string => line !== null).join('\n\n'),

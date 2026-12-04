@@ -10,7 +10,6 @@ export interface PriceReference {
   retrievedAtFrom?: string;
   retrievedAtTo?: string;
 }
-
 export interface Subscription {
   id: string;
   email: string;
@@ -53,9 +52,4 @@ export interface NotificationMessage {
     national: PriceReference | null;
     provincial: PriceReference | null;
   }>;
-}
-
-export interface MailTransport {
-  // Only return rejected when SMTP acceptance is known not to have occurred.
-  send(message: NotificationMessage): Promise<'accepted' | 'rejected' | 'uncertain'>;
 }

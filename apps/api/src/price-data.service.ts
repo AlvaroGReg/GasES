@@ -21,7 +21,7 @@ const SNAPSHOT_DATES = `
   WHERE snapshot.payload->>'ResultadoConsulta' = 'OK'
 `;
 
-const PROVINCE_SNAPSHOTS = `
+export const PROVINCE_SNAPSHOTS = `
   SELECT dates.id AS snapshot_id,
          dates.source_date,
          dates.retrieved_at,

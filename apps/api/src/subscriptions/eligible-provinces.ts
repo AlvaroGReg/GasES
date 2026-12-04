@@ -1,3 +1,5 @@
+import { PROVINCE_SNAPSHOTS } from '../price-data.service';
+
 export interface EligibleProvince {
   provinceId: string;
   province: string | null;
@@ -12,43 +14,15 @@ interface ProvinceRow {
   observationCount: number;
 }
 
-// Keep selection aligned with price-data.service.ts; eligibility is applied only
-// after selecting the latest reference, so a future reference cannot fall back.
+// Apply eligibility only after selecting the latest reference, so a future
+// reference cannot fall back to an older snapshot.
 const LATEST_PROVINCES_SQL = `
-  WITH snapshot_dates AS (
-    SELECT s.id, s.source_date, s.retrieved_at,
-      CASE
-        WHEN s.source_date ~ '^\\d{2}[-/]\\d{2}[-/]\\d{4}'
-          AND pg_input_is_valid(
-            substring(s.source_date FROM 7 FOR 4) || '-' ||
-            substring(s.source_date FROM 4 FOR 2) || '-' ||
-            substring(s.source_date FROM 1 FOR 2), 'date')
-          THEN (substring(s.source_date FROM 7 FOR 4) || '-' ||
-                substring(s.source_date FROM 4 FOR 2) || '-' ||
-                substring(s.source_date FROM 1 FOR 2))::date
-        WHEN s.source_date ~ '^\\d{4}-\\d{2}-\\d{2}'
-          AND pg_input_is_valid(substring(s.source_date FROM 1 FOR 10), 'date')
-          THEN substring(s.source_date FROM 1 FOR 10)::date
-        ELSE NULL
-      END AS data_date
-    FROM geoportal_snapshots s
-    WHERE s.payload->>'ResultadoConsulta' = 'OK'
-  ),
-  province_snapshots AS (
-    SELECT d.id, d.source_date, d.retrieved_at, d.data_date, o.province_id,
-           MAX(o.province) AS province, COUNT(*)::INTEGER AS observation_count,
-           BOOL_OR(d.source_date ~ '00:00:00$') AS historical_snapshot
-    FROM snapshot_dates d
-    JOIN station_observations o ON o.snapshot_id = d.id
-    WHERE d.data_date IS NOT NULL AND o.province_id IS NOT NULL
-      AND o.province_id <> '' AND o.price > 0
-    GROUP BY d.id, d.source_date, d.retrieved_at, d.data_date, o.province_id
-  ),
+  WITH province_snapshots AS (${PROVINCE_SNAPSHOTS}),
   selected AS (
     SELECT DISTINCT ON (province_id) *
     FROM province_snapshots
     ORDER BY province_id, data_date DESC, historical_snapshot ASC,
-             retrieved_at DESC, id DESC
+             retrieved_at DESC, snapshot_id DESC
   )
   SELECT province_id AS "provinceId", province, source_date AS "sourceDate",
          observation_count AS "observationCount"

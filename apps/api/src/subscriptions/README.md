@@ -1,9 +1,6 @@
 # Subscription lifecycle
 
-The new `subscription_configurations` table is separate from the experimental
-`subscriptions` table. Legacy rows are not evidence of confirmation and are not
-automatically migrated. The incompatible legacy dispatch consumer cannot be
-enabled.
+Subscription preferences are stored in `subscription_configurations`.
 
 Creation validates eligibility and applies shared persistent IP and normalized
 email limits. Confirmation and cancellation use separately limited explicit
@@ -41,15 +38,13 @@ email receives a fresh individual cancellation token; its hash, event claims,
 period claims and mail reservation are committed together.
 
 Resolved attempt details are pruned after 90 days; unresolved attempts are
-retained, as are legacy alert details for which a durable reservation cannot
-be verified. Event reservations and period high-water marks are not pruned.
+retained. Event reservations and period high-water marks are not pruned.
 An operator must investigate a reserved or uncertain attempt before resolving
 it, establish that no send remains in flight, and record a definite outcome
 and resolution time only when supported by evidence. Do not retry the same
 message; otherwise retain the unresolved record. See the read-only
 [operator investigation procedure](OPERATOR-ATTEMPTS.md). Operator resolution tooling and
-production recovery/concurrency verification remain pending. The legacy
-standalone threshold formatter has no cancellation link and must not be enabled.
+production recovery/concurrency verification remain pending.
 Do not enable real alerts until recovery and concurrency have been verified and
 SMTP delivery has been verified from Railway.
 

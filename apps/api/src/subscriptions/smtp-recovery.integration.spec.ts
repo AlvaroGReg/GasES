@@ -4,13 +4,13 @@ import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { Pool } from 'pg';
 import { ensureDatabaseSchema } from '@gases/database';
-import { DISPATCH_ATTEMPTS_SCHEMA } from '../alert-dispatch/consumer.module';
+import { DISPATCH_RESERVATIONS_SCHEMA } from '../alert-dispatch/consumer.module';
 import { IonosSmtpAdapter } from '../smtp/ionos-smtp';
 import { migrateConfirmationAttempts, PostgresConfirmationReservation } from './confirmation-mail';
 import { CancellationUnavailableError, SubscriptionConfigurationRepository } from './configuration-repository';
 import { PostgresGroupedStore } from './grouped-store';
 import { migrateSubscriptions } from './migration';
-import { migratePeriodicStore, PostgresPeriodicStore } from './periodic-store';
+import { migratePeriodicStore } from './periodic-store';
 
 test('SMTP interruptions and malformed responses are uncertain, but definite rejection is classified', async () => {
   const message = { to: 'user@example.com', subject: 'test', text: 'test' };
@@ -41,7 +41,7 @@ test('terminated sender connection leaves a durable barrier during and after blo
     await ensureDatabaseSchema(pool);
     await migrateSubscriptions(pool);
     await migrateConfirmationAttempts(pool);
-    await pool.query(DISPATCH_ATTEMPTS_SCHEMA);
+    await pool.query(DISPATCH_RESERVATIONS_SCHEMA);
     await migratePeriodicStore(pool);
     const row = await pool.query<{ id: string }>(`INSERT INTO subscription_configurations
       (email, status, confirmed_at, national) VALUES
@@ -108,7 +108,7 @@ class LostConnectionClient extends EventEmitter {
   release(destroy?: boolean) { this.destroyed = destroy === true; }
 }
 
-for (const kind of ['confirmation', 'periodic', 'grouped'] as const) {
+for (const kind of ['confirmation', 'grouped'] as const) {
   test(`${kind} leaves the attempt unresolved if its lock connection emits an error during SMTP`, async () => {
     const client = new LostConnectionClient();
     // Prevent an unhandled EventEmitter error from terminating the test process.
@@ -126,9 +126,7 @@ for (const kind of ['confirmation', 'periodic', 'grouped'] as const) {
       ? new PostgresConfirmationReservation(pool, async () => true).reserveAndSend(
         { email: config.email, national: { mode: 'periodic', frequency: 'daily' }, provincial: null },
         { confirmationTokenHash: 'hash', cancellationTokenHash: 'hash', confirmationExpiresAt: new Date() }, send)
-      : kind === 'periodic'
-        ? new PostgresPeriodicStore(pool).reserveAndSend(config, period, send)
-        : new PostgresGroupedStore(pool).reserveAndSend(config, [], period, new Date('2026-01-09T00:00:00Z'), send);
+      : new PostgresGroupedStore(pool).reserveAndSend(config, [], period, new Date('2026-01-09T00:00:00Z'), send);
     await assert.rejects(operation);
     assert.ok(listenersDuringSend > 1, 'store must monitor the connection during SMTP');
     assert.equal(client.outcomeUpdates, 0, 'lost lock must leave the durable reservation unresolved');
@@ -148,7 +146,7 @@ test('grouped attempts survive restart: rejected periods are not retried and unr
     await ensureDatabaseSchema(pool);
     await migrateSubscriptions(pool);
     await migrateConfirmationAttempts(pool);
-    await pool.query(DISPATCH_ATTEMPTS_SCHEMA);
+    await pool.query(DISPATCH_RESERVATIONS_SCHEMA);
     await migratePeriodicStore(pool);
     const row = await pool.query<{ id: string }>(`INSERT INTO subscription_configurations
       (email, status, confirmed_at, national) VALUES

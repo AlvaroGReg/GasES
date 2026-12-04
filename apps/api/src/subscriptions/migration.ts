@@ -1,6 +1,5 @@
 import { Pool } from 'pg';
 
-// This migration deliberately neither reads nor changes the experimental tables.
 export async function migrateSubscriptions(pool: Pool): Promise<void> {
   const client = await pool.connect();
   try {
