@@ -56,3 +56,30 @@ production recovery/concurrency verification remain pending. The legacy
 standalone threshold formatter has no cancellation link and must not be enabled.
 Do not enable real alerts until recovery and concurrency have been verified and
 SMTP delivery has been verified from Railway.
+
+## PostgreSQL integration checks and SMTP prerequisites
+
+Set `TEST_DATABASE_URL` to a disposable or local PostgreSQL database whose user
+can create and drop schemas, then run `pnpm --filter @gases/api test`. The
+integration tests create isolated, randomly named schemas and remove them after
+the run. Without this variable PostgreSQL tests are skipped; a green run with
+skips is not evidence that the database-backed flows work.
+
+`lifecycle-e2e.integration.spec.ts` exercises HTTP creation and confirmation,
+real PostgreSQL repositories and grouped scheduling, simulated mail,
+threshold/summary grouping, rejection, uncertainty, and cancellation in one
+flow. Other integration tests cover rate limits, competing senders, recovery,
+retention and interrupted database connections. The test inserts live
+snapshots and signals directly: it does not exercise the worker, a real SMTP
+server, frontend pages, or deployed infrastructure.
+
+Before any real SMTP delivery test, keep user alerts disabled and complete the
+remaining integration and operational work: provide a controlled transport
+binding for the grouped consumer, verify startup migrations and scheduling in
+the deployed topology, validate cancellation races and recovery across actual
+process restarts and instances, and provide operator tooling for inspecting and
+resolving uncertain attempts without retrying them. Confirm that HTTPS, trusted
+proxy configuration and logging protections meet the SDD. Only then arrange a
+controlled Railway SMTP connectivity and delivery test using the confirmed IONOS
+settings and credentials stored as secrets; do not enable user alerts until
+that test succeeds. No real mail or credentials are required for these tests.
