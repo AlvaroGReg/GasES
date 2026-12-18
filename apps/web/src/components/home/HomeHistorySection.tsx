@@ -60,7 +60,7 @@ export function HomeHistorySection({
                                             <circle
                                                 cx={x}
                                                 cy={y}
-                                                r="5"
+                                                r="2"
                                                 className="chart-dot"
                                                 tabIndex={0}
                                                 aria-label={`${formatDate(point.date)} · ${euro.format(point.price)}`}
