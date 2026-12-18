@@ -13,8 +13,7 @@ test('retention is transactional and releases its connection', async () => {
   await pruneResolvedAttempts(pool);
   assert.equal(queries[0], 'BEGIN');
   assert.match(queries[1], /outcome IN \('accepted', 'rejected'\)/);
-  assert.match(queries[2], /alert_dispatch_reservations/);
-  assert.equal(queries[3], 'COMMIT');
+  assert.equal(queries[2], 'COMMIT');
   assert.equal(released, false);
 });
 

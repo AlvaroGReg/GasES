@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, Op
 import { Pool } from 'pg';
 import { PriceDataService } from '../price-data.service';
 import { migratePeriodicStore, PostgresPeriodicStore } from './periodic-store';
-import { SummaryTransport } from './periodic-scheduler';
+import { ConfirmationOutcome } from './confirmation-mail';
 import { PostgresDispatchStore } from '../alert-dispatch/store';
 import { PostgresDispatchData } from '../alert-dispatch/data';
 import { GroupedScheduler } from './grouped-scheduler';
@@ -10,8 +10,7 @@ import { PostgresGroupedStore } from './grouped-store';
 import { renderGroupedMessage } from './grouped-message';
 
 /**
- * A transport must be explicitly injected. There is deliberately no production
- * SMTP binding until the security/integration work is complete.
+ * The transport is provided only when price notifications are explicitly enabled.
  */
 @Injectable()
 export class PeriodicConsumer implements OnApplicationBootstrap, OnModuleDestroy {
@@ -22,7 +21,9 @@ export class PeriodicConsumer implements OnApplicationBootstrap, OnModuleDestroy
   private running: Promise<void> | null = null;
 
   constructor(private readonly prices: PriceDataService,
-    @Optional() @Inject('GROUPED_PRICE_TRANSPORT') private readonly transport?: SummaryTransport) {}
+    @Optional() @Inject('GROUPED_PRICE_TRANSPORT') private readonly transport?: {
+      send(message: { to: string; subject: string; text: string }): Promise<ConfirmationOutcome>;
+    } | null) {}
 
   async onApplicationBootstrap(): Promise<void> {
     if (!this.transport) return;

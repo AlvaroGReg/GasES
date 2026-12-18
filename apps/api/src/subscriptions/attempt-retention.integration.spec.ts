@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Pool } from 'pg';
 import { ensureDatabaseSchema } from '@gases/database';
-import { DISPATCH_ATTEMPTS_SCHEMA } from '../alert-dispatch/consumer.module';
+import { DISPATCH_RESERVATIONS_SCHEMA } from '../alert-dispatch/consumer.module';
 import { migrateSubscriptions } from './migration';
 import { migrateConfirmationAttempts } from './confirmation-mail';
 import { migratePeriodicStore } from './periodic-store';
@@ -22,7 +22,7 @@ test('retention removes only old resolved details and preserves deduplication le
     await migrateSubscriptions(pool);
     await migrateConfirmationAttempts(pool);
     await migratePeriodicStore(pool);
-    await pool.query(DISPATCH_ATTEMPTS_SCHEMA);
+    await pool.query(DISPATCH_RESERVATIONS_SCHEMA);
     const config = await pool.query<{ id: string }>(`INSERT INTO subscription_configurations (email, national)
       VALUES ('user@example.com', '{"mode":"periodic","frequency":"daily"}') RETURNING id::text`);
     const id = config.rows[0].id;
@@ -40,19 +40,10 @@ test('retention removes only old resolved details and preserves deduplication le
     const sid = snapshot.rows[0].id;
     await pool.query('INSERT INTO alert_dispatch_events (snapshot_id, created_at) VALUES ($1, now())', [sid]);
     await pool.query('INSERT INTO alert_dispatch_reservations VALUES ($1, $2)', [sid, id]);
-    await pool.query(`INSERT INTO alert_dispatch_attempts (snapshot_id, email, message, status, created_at, finished_at) VALUES
-      ($1, 'old@example.com', $2, 'accepted', now() - interval '100 days', now() - interval '91 days'),
-      ($1, 'unverified@example.com', '{"alerts":[{"subscriptionId":"999999"}]}', 'rejected', now() - interval '100 days', now() - interval '91 days'),
-      ($1, 'recent@example.com', $2, 'rejected', now() - interval '100 days', now() - interval '89 days'),
-      ($1, 'reserved@example.com', $2, 'reserved', now() - interval '100 days', NULL),
-      ($1, 'uncertain@example.com', $2, 'uncertain', now() - interval '100 days', now() - interval '91 days')`,
-    [sid, JSON.stringify({ alerts: [{ subscriptionId: id }] })]);
     await pruneResolvedAttempts(pool);
     await pruneResolvedAttempts(pool);
     assert.deepEqual((await pool.query('SELECT email FROM subscription_mail_attempts ORDER BY email')).rows.map(r => r.email),
       ['recent@example.com', 'reserved@example.com', 'uncertain@example.com']);
-    assert.deepEqual((await pool.query('SELECT email FROM alert_dispatch_attempts ORDER BY email')).rows.map(r => r.email),
-      ['recent@example.com', 'reserved@example.com', 'uncertain@example.com', 'unverified@example.com']);
     assert.equal((await pool.query('SELECT 1 FROM subscription_periodic_attempt_details')).rowCount, 0);
     assert.equal((await pool.query('SELECT 1 FROM subscription_periodic_periods')).rowCount, 1);
     assert.equal((await pool.query('SELECT 1 FROM alert_dispatch_reservations')).rowCount, 1);

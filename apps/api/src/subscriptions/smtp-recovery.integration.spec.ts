@@ -4,30 +4,26 @@ import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { Pool } from 'pg';
 import { ensureDatabaseSchema } from '@gases/database';
-import { DISPATCH_ATTEMPTS_SCHEMA } from '../alert-dispatch/consumer.module';
-import { IonosSmtpAdapter } from '../smtp/ionos-smtp';
+import { DISPATCH_RESERVATIONS_SCHEMA } from '../alert-dispatch/consumer.module';
+import { ResendAdapter } from '../email/resend';
 import { migrateConfirmationAttempts, PostgresConfirmationReservation } from './confirmation-mail';
 import { CancellationUnavailableError, SubscriptionConfigurationRepository } from './configuration-repository';
 import { PostgresGroupedStore } from './grouped-store';
 import { migrateSubscriptions } from './migration';
-import { migratePeriodicStore, PostgresPeriodicStore } from './periodic-store';
+import { migratePeriodicStore } from './periodic-store';
 
-test('SMTP interruptions and malformed responses are uncertain, but definite rejection is classified', async () => {
+test('Resend interruptions and malformed responses are uncertain, but definite rejection is classified', async () => {
   const message = { to: 'user@example.com', subject: 'test', text: 'test' };
-  for (const sendMail of [
-    async () => { throw new Error('connection lost after DATA'); },
-    async () => ({ accepted: ['user@example.com'], rejected: [], response: 'unknown' }),
-  ]) {
-    const adapter = new IonosSmtpAdapter('sender@example.com', { sendMail });
-    assert.deepEqual(await adapter.send(message), { status: 'uncertain' });
-  }
-  const adapter = new IonosSmtpAdapter('sender@example.com', {
-    async sendMail() { throw { responseCode: 550, response: '550 denied', command: 'RCPT TO' }; },
-  });
-  assert.deepEqual(await adapter.send(message), { status: 'rejected', responseCode: 550 });
+  const config = { apiKey: 're_test', from: 'sender@example.com' };
+  const interrupted = new ResendAdapter(config, async () => { throw new Error('connection lost'); });
+  assert.deepEqual(await interrupted.send(message), { status: 'uncertain' });
+  const malformed = new ResendAdapter(config, async () => Response.json({}, { status: 201 }));
+  assert.deepEqual(await malformed.send(message), { status: 'uncertain' });
+  const rejected = new ResendAdapter(config, async () => new Response('denied', { status: 422 }));
+  assert.deepEqual(await rejected.send(message), { status: 'rejected', responseCode: 422 });
 });
 
-test('terminated sender connection leaves a durable barrier during and after blocked SMTP', {
+test('terminated sender connection leaves a durable barrier during and after blocked mail delivery', {
   skip: !process.env.TEST_DATABASE_URL,
 }, async () => {
   const schema = `termination_test_${randomBytes(12).toString('hex')}`;
@@ -41,7 +37,7 @@ test('terminated sender connection leaves a durable barrier during and after blo
     await ensureDatabaseSchema(pool);
     await migrateSubscriptions(pool);
     await migrateConfirmationAttempts(pool);
-    await pool.query(DISPATCH_ATTEMPTS_SCHEMA);
+    await pool.query(DISPATCH_RESERVATIONS_SCHEMA);
     await migratePeriodicStore(pool);
     const row = await pool.query<{ id: string }>(`INSERT INTO subscription_configurations
       (email, status, confirmed_at, national) VALUES
@@ -65,7 +61,7 @@ test('terminated sender connection leaves a durable barrier during and after blo
       await blocked;
       return 'accepted';
     });
-    // Attach a handler immediately; the sender is expected to reject once SMTP finishes.
+    // Attach a handler immediately; the sender is expected to reject once delivery finishes.
     const result = running.then(() => 'resolved', () => 'rejected');
     await sending;
     assert.equal((await admin.query<{ terminated: boolean }>('SELECT pg_terminate_backend($1) AS terminated', [pid])).rows[0].terminated, true);
@@ -108,8 +104,8 @@ class LostConnectionClient extends EventEmitter {
   release(destroy?: boolean) { this.destroyed = destroy === true; }
 }
 
-for (const kind of ['confirmation', 'periodic', 'grouped'] as const) {
-  test(`${kind} leaves the attempt unresolved if its lock connection emits an error during SMTP`, async () => {
+for (const kind of ['confirmation', 'grouped'] as const) {
+  test(`${kind} leaves the attempt unresolved if its lock connection emits an error during delivery`, async () => {
     const client = new LostConnectionClient();
     // Prevent an unhandled EventEmitter error from terminating the test process.
     client.on('error', () => {});
@@ -126,11 +122,9 @@ for (const kind of ['confirmation', 'periodic', 'grouped'] as const) {
       ? new PostgresConfirmationReservation(pool, async () => true).reserveAndSend(
         { email: config.email, national: { mode: 'periodic', frequency: 'daily' }, provincial: null },
         { confirmationTokenHash: 'hash', cancellationTokenHash: 'hash', confirmationExpiresAt: new Date() }, send)
-      : kind === 'periodic'
-        ? new PostgresPeriodicStore(pool).reserveAndSend(config, period, send)
-        : new PostgresGroupedStore(pool).reserveAndSend(config, [], period, new Date('2026-01-09T00:00:00Z'), send);
+      : new PostgresGroupedStore(pool).reserveAndSend(config, [], period, new Date('2026-01-09T00:00:00Z'), send);
     await assert.rejects(operation);
-    assert.ok(listenersDuringSend > 1, 'store must monitor the connection during SMTP');
+    assert.ok(listenersDuringSend > 1, 'store must monitor the connection during delivery');
     assert.equal(client.outcomeUpdates, 0, 'lost lock must leave the durable reservation unresolved');
     assert.equal(client.destroyed, true, 'lost connection must not return to the pool');
   });
@@ -148,7 +142,7 @@ test('grouped attempts survive restart: rejected periods are not retried and unr
     await ensureDatabaseSchema(pool);
     await migrateSubscriptions(pool);
     await migrateConfirmationAttempts(pool);
-    await pool.query(DISPATCH_ATTEMPTS_SCHEMA);
+    await pool.query(DISPATCH_RESERVATIONS_SCHEMA);
     await migratePeriodicStore(pool);
     const row = await pool.query<{ id: string }>(`INSERT INTO subscription_configurations
       (email, status, confirmed_at, national) VALUES

@@ -35,7 +35,7 @@ PostgreSQL provides shared persistence. The TypeScript applications use the `pg`
 | Worker | Retrieve Geoportal responses, perform ingestion-level checks, and persist the complete response and station observations to PostgreSQL. It handles ingestion only; the backend owns derived calculations and alert behavior. |
 | PostgreSQL | Store the data needed for prices, subscriptions, and notification state. |
 
-Deployment uses Docker and Railway, initially with a development environment only. The worker is a separate Railway cron service. A PostgreSQL outbox row signals a live ingestion with valid provincial prices in the same transaction as the snapshot; historical imports do not enqueue events. The API/backend owns derived price data, alert evaluation, and dispatch. IONOS mailbox SMTP is the selected initial email transport. The grouped price consumer has no production transport bound; end-to-end recovery, concurrency, and Railway SMTP delivery still require verification before enabling it.
+Deployment uses Docker and Railway, initially with a development environment only. The worker is a separate Railway cron service. A PostgreSQL outbox row signals a live ingestion with valid provincial prices in the same transaction as the snapshot; historical imports do not enqueue events. The API/backend owns derived price data, alert evaluation, and dispatch. Confirmation and grouped price notifications use Resend's HTTPS API through a shared adapter. Delivery remains disabled by default; end-to-end recovery, concurrency, and delivery from Railway still require verification.
 
 ## Price retrieval
 
@@ -76,17 +76,18 @@ Newly updated references at or below their selected thresholds can trigger on ev
 
 One configuration per email may be active after confirmation. A cancellation link deactivates the configuration; retain the inactive record without an automatic time limit. The subscription lifecycle and notification components are under development and must be integrated and verified before activation for real users.
 
-Persist scheduling and notification state across process restarts. Avoid duplicate emails on retries or concurrent runs; record send outcomes and do not present failures as sent. Do not automatically retry the same message after rejection or uncertain SMTP acceptance; future eligible events and periods may generate new messages. Do not impose an application-level sending quota or batch size. Subscription endpoint abuse limits are specified separately in the Subscriptions SDD.
+Persist scheduling and notification state across process restarts. Avoid duplicate emails on retries or concurrent runs; record send outcomes and do not present failures as sent. Do not automatically retry the same message after rejection or uncertain provider acceptance; future eligible events and periods may generate new messages. Do not impose an application-level sending quota or batch size. Subscription endpoint abuse limits are specified separately in the Subscriptions SDD.
 
 Delete resolved notification-attempt details 90 days after resolution while preserving minimal deduplication and scheduling state; retain unresolved attempts until reviewed. Inactive subscriptions remain retained without an automatic time limit.
 
 ### Email transport and IONOS access
 
-- The user confirmed that the IONOS mailbox is active and can send and receive email. Use authenticated SMTP over TLS with the confirmed IONOS Spain settings: host `smtp.ionos.es`, port `465`, SSL/TLS. The username and sender address must be the actual configured mailbox address.
-- Do not add an application-level hourly quota or batch size. Send all qualifying notifications and rely on IONOS to notify the account owner if its sending limit is reached. Handle SMTP rejections or temporary deferrals as failed delivery outcomes, according to the retry policy.
-- Test SMTP connectivity and actual delivery from Railway before enabling user subscriptions. Keep SMTP configuration in Railway secrets (for example, host, port, username, password, and sender address); settle the exact variable names when implementing the mail adapter. Never place mailbox credentials in source control.
-- Inspect existing DNS records before making or removing changes; do not remove records based on assumptions or disable mail/web services inadvertently.
-- The project-root `opencode.json` contains the project-scoped IONOS Hosting MCP endpoint for agent use. It reads `IONOS_HOSTING_MCP_TOKEN` from the environment. That token is for OpenCode's IONOS Hosting MCP access only: do not commit it, put it in Railway, or use it as an SMTP credential. The MCP can manage supported IONOS domain/DNS resources, but it does not configure mailboxes or SMTP. Before DNS changes, inspect the current zone and any IONOS service-conflict warnings; never replace MX records blindly.
+- Use Resend's HTTPS API for confirmation and price emails. The API uses a single-request `fetch` adapter without automatic retries. IONOS SMTP is not used by the application; it cannot deliver from Railway Hobby, and Railway documents outbound SMTP as available only on Pro and above. Do not upgrade Railway for this project.
+- Keep the existing IONOS mailbox and domain; configure a verified Resend sender so replies can continue to reach the mailbox. Review existing DNS records before making changes and never replace or remove MX records blindly. Verify the provider's domain authentication requirements without disabling existing mail or web services.
+- Store the Resend API key as a Railway secret, never in source control or chat. Confirm account activation, domain verification, sender configuration, and actual delivery from Railway before enabling real subscriptions.
+- Resend's free plan currently advertises 100 emails per day and 3,000 per month; verify current limits and pricing before activation. These are provider limits, not application quotas. Do not add an application-level quota or batch size; record definite provider rejections, including quota failures, and uncertain outcomes without retrying the same message automatically.
+- Provider API acceptance is not final delivery. Classify timeouts, interrupted requests, and unclassified failures as uncertain unless definite non-acceptance is established. Prevent automatic retries, including any client-library retry, when acceptance is uncertain.
+- The project-root `opencode.json` contains the project-scoped IONOS Hosting MCP endpoint for agent use. It reads `IONOS_HOSTING_MCP_TOKEN` from the environment. That token is for OpenCode's IONOS Hosting MCP access only: do not commit it, put it in Railway, or use it as a Resend API key. The MCP can manage supported IONOS domain/DNS resources, but it does not configure mailboxes.
 
 ## Frontend architecture
 
@@ -157,7 +158,7 @@ Keep the Geoportal adapter separate from calculations and alert logic. In partic
 
 ## Pending decisions
 
-- IONOS SMTP: store credentials as Railway secrets and test TLS connectivity and delivery from the deployed environment before enabling user subscriptions.
+- Resend: store `RESEND_API_KEY` as a Railway secret and configure `RESEND_FROM`; verify the sender domain and test actual delivery from the deployed environment before enabling user subscriptions.
 - Integrate threshold alerts and periodic summaries so coincident notifications share a reservation and email, including individual cancellation links. Verify recovery and concurrency coordination across senders, including cancellation races and duplicate prevention.
 - Configure and authenticate the project-scoped IONOS Hosting MCP by providing `IONOS_HOSTING_MCP_TOKEN` through the local agent environment. The project config is present; the token is not. Use the MCP to inspect DNS before any changes.
 - Decide the external backup provider, retention, monitoring, schedule, and restore verification before implementing the planned backup system.

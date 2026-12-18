@@ -54,51 +54,6 @@ export class CancellationUnavailableError extends Error {
 export class SubscriptionConfigurationRepository {
   constructor(private readonly pool: Pool) {}
 
-  async replacePending(configuration: SubscriptionConfigurationInput, tokens?: SubscriptionTokenHashes): Promise<boolean> {
-    const email = configuration.email.trim().toLowerCase();
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      // Activation/cancellation code must acquire this same lock before changing status.
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('gases.subscription.email:' || $1, 0))", [email]);
-      const active = await client.query(
-        "SELECT 1 FROM subscription_configurations WHERE email = $1 AND status = 'active'", [email],
-      );
-      let replaced = false;
-      if (active.rowCount === 0) {
-        const result = await client.query<{ id: string }>(`
-          INSERT INTO subscription_configurations (email, national, provincial, confirmation_token_hash,
-            confirmation_expires_at, cancellation_token_hash)
-          VALUES ($1, $2::jsonb, $3::jsonb, $4,
-            CASE WHEN $4::text IS NULL THEN NULL ELSE clock_timestamp() + interval '24 hours' END, $5)
-          ON CONFLICT (email) WHERE status = 'pending' DO UPDATE SET
-            national = EXCLUDED.national,
-            provincial = EXCLUDED.provincial,
-            confirmation_token_hash = EXCLUDED.confirmation_token_hash,
-            confirmation_expires_at = EXCLUDED.confirmation_expires_at,
-            cancellation_token_hash = EXCLUDED.cancellation_token_hash
-          RETURNING id
-        `, [email, configuration.national === null ? null : JSON.stringify(configuration.national),
-          configuration.provincial === null ? null : JSON.stringify(configuration.provincial),
-          tokens?.confirmationTokenHash ?? null, tokens?.cancellationTokenHash ?? null]);
-        if (tokens) {
-          await client.query(
-            'INSERT INTO subscription_cancellation_tokens (configuration_id, token_hash) VALUES ($1, $2) ON CONFLICT (configuration_id, token_hash) DO NOTHING',
-            [result.rows[0].id, tokens.cancellationTokenHash],
-          );
-        }
-        replaced = true;
-      }
-      await client.query('COMMIT');
-      return replaced;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
   /** The caller hashes the bearer token before passing it to this repository. */
   async confirm(confirmationTokenHash: string): Promise<boolean> {
     const client = await this.pool.connect();
@@ -153,8 +108,7 @@ export class SubscriptionConfigurationRepository {
         // A sender may have lost its session lock while SMTP remains in flight.
         // Its committed reservation remains a barrier for this address.
         const reservations = await client.query<{ pending: boolean }>(
-          `SELECT EXISTS (SELECT 1 FROM alert_dispatch_attempts WHERE email = $1 AND status = 'reserved')
-            OR EXISTS (SELECT 1 FROM subscription_mail_attempts WHERE email = $1 AND outcome = 'reserved') AS pending`,
+          `SELECT EXISTS (SELECT 1 FROM subscription_mail_attempts WHERE email = $1 AND outcome = 'reserved') AS pending`,
           [email],
         );
         if (reservations.rows[0]?.pending !== false) throw new CancellationUnavailableError();

@@ -2,7 +2,6 @@ import {
   BadRequestException, Body, CallHandler, Controller, ExecutionContext, Get, Header, HttpCode, Injectable, Module,
   NestInterceptor, OnModuleDestroy, OnModuleInit, Post, ServiceUnavailableException, UseInterceptors, Req, Res, HttpException, Inject, Optional,
 } from '@nestjs/common';
-import { createHash } from 'node:crypto';
 import { Pool } from 'pg';
 import { getEligibleProvinces } from './subscriptions/eligible-provinces';
 import { validateNewSubscription } from './subscriptions/subscription-input';
@@ -10,62 +9,15 @@ import { migrateSubscriptions } from './subscriptions/migration';
 import { CancellationUnavailableError, preparePendingForMail, SubscriptionConfigurationRepository } from './subscriptions/configuration-repository';
 import { checkCreationLimit, checkEndpointLimit, creationRateLimitSchema, endpointRateLimitSchema, readRateLimitConfig } from './subscriptions/rate-limit';
 import { ConfirmationMail, hashSubscriptionToken, migrateConfirmationAttempts, PostgresConfirmationReservation } from './subscriptions/confirmation-mail';
-import { createIonosSmtpAdapter, readIonosSmtpConfig } from './smtp/ionos-smtp';
+import { createResendAdapter } from './email/resend';
 import { PeriodicConsumer } from './subscriptions/periodic-consumer';
 import { PriceDataService } from './price-data.service';
+import { subscriptionClientIp } from './subscriptions/request-security';
 
-// Kept separate from the ingestion schema so the API owns subscription storage.
-export const SUBSCRIPTIONS_SCHEMA = `
-  CREATE TABLE IF NOT EXISTS subscriptions (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    email TEXT NOT NULL,
-    province_id TEXT NOT NULL,
-    target_price NUMERIC(12,4) NOT NULL CHECK (target_price > 0),
-    cancellation_token_hash TEXT NOT NULL UNIQUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    cancelled_at TIMESTAMPTZ NULL
-  );
-  CREATE INDEX IF NOT EXISTS subscriptions_active_email_idx
-    ON subscriptions (email) WHERE cancelled_at IS NULL;
-`;
-
-export interface SubscriptionInput {
-  email: string;
-  provinceId: string;
-  targetPrice: string;
-}
-
-export function validateSubscription(value: unknown): SubscriptionInput {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new BadRequestException('Invalid subscription.');
-  }
-  const input = value as Record<string, unknown>;
-  if (Object.keys(input).some((key) => !['email', 'provinceId', 'targetPrice'].includes(key)) ||
-      typeof input.email !== 'string' || typeof input.provinceId !== 'string' ||
-      typeof input.targetPrice !== 'string') {
-    throw new BadRequestException('Invalid subscription.');
-  }
-  const email = input.email.trim().toLowerCase();
-  // Deliberately accept a conservative ASCII mailbox syntax, not header syntax.
-  if (email.length > 254 || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(email) ||
-      email.split('@')[0].length > 64 || email.split('@')[0].startsWith('.') ||
-      email.split('@')[0].endsWith('.') || email.includes('..') ||
-      email.split('@')[1].split('.').some((label) => label.length > 63)) {
-    throw new BadRequestException('Invalid email address.');
-  }
-  if (!/^\d{1,2}$/.test(input.provinceId) ||
-      Number(input.provinceId) < 1 || Number(input.provinceId) > 52) {
-    throw new BadRequestException('Invalid province ID.');
-  }
-  if (!/^(?:0|[1-9]\d{0,7})(?:\.\d{1,4})?$/.test(input.targetPrice) ||
-      Number(input.targetPrice) <= 0) {
-    throw new BadRequestException('Invalid target price.');
-  }
-  return { email, provinceId: input.provinceId, targetPrice: input.targetPrice };
-}
-
-function tokenHash(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
+export function groupedPriceTransport(env: NodeJS.ProcessEnv) {
+  if (env.SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED !== 'true') return null;
+  const resend = createResendAdapter(env);
+  return { async send(message: Parameters<typeof resend.send>[0]) { return (await resend.send(message)).status; } };
 }
 
 @Injectable()
@@ -78,17 +30,16 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit(): Promise<void> {
     if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL must be set for the API.');
-    await this.pool.query(SUBSCRIPTIONS_SCHEMA);
     await migrateSubscriptions(this.pool);
     await this.pool.query(creationRateLimitSchema);
     await this.pool.query(endpointRateLimitSchema);
     await migrateConfirmationAttempts(this.pool);
     if (!this.confirmationMail && process.env.SUBSCRIPTION_CONFIRMATION_ENABLED === 'true') {
-      const smtp = createIonosSmtpAdapter(readIonosSmtpConfig(process.env));
+      const resend = createResendAdapter(process.env);
       if (!process.env.WEB_ORIGIN) throw new Error('WEB_ORIGIN is required for confirmation links.');
       this.confirmationMail = new ConfirmationMail(
         new PostgresConfirmationReservation(this.pool, preparePendingForMail),
-        { async send(message) { return (await smtp.send(message)).status; } },
+        { async send(message) { return (await resend.send(message)).status; } },
         process.env.WEB_ORIGIN,
       );
     }
@@ -104,20 +55,6 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
     } catch {
       throw new ServiceUnavailableException('Provincial eligibility is unavailable.');
     }
-  }
-
-  // Internal seam for a future confirmation-mail orchestration. Never activates
-  // a configuration; the HTTP endpoint remains closed until that exists.
-  async preparePending(body: unknown): Promise<void> {
-    const result = validateNewSubscription(body);
-    if (!result.valid) throw new BadRequestException({ message: 'Invalid subscription.', errors: result.errors });
-    if (result.value.provincial) {
-      const { provinces } = await this.eligibleProvinces();
-      if (!provinces.some((province) => province.provinceId === result.value.provincial?.provinceId)) {
-        throw new BadRequestException({ message: 'Invalid subscription.', errors: { 'provincial.provinceId': 'Province is not eligible.' } });
-      }
-    }
-    await new SubscriptionConfigurationRepository(this.pool).replacePending(result.value);
   }
 
   async create(body: unknown, ip: string): Promise<{ message: string }> {
@@ -168,45 +105,6 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async cancel(body: unknown): Promise<void> {
-    if (!body || typeof body !== 'object' || Array.isArray(body) ||
-        Object.keys(body).length !== 1 ||
-        typeof (body as Record<string, unknown>).cancellationToken !== 'string' ||
-        !/^[A-Za-z0-9_-]{43}$/.test((body as { cancellationToken: string }).cancellationToken)) {
-      throw new BadRequestException('Invalid cancellation request.');
-    }
-    const token = (body as { cancellationToken: string }).cancellationToken;
-    const client = await this.pool.connect();
-    let destroy = false;
-    try {
-      await client.query('BEGIN');
-      // Same global lock as dispatch, held through commit. Never acknowledge a
-      // cancellation while dispatch is working from an earlier active list.
-      const lock = await client.query<{ locked: boolean }>(
-        "SELECT pg_try_advisory_xact_lock(hashtextextended('gases-alert-dispatch-v1', 0)) AS locked",
-      );
-      if (!lock.rows[0]?.locked) throw new ServiceUnavailableException('Cancellation temporarily unavailable; please retry.');
-      // A lost dispatch connection releases its session lock even if SMTP is
-      // still in flight. Its durable reservation is therefore a global barrier.
-      const reservations = await client.query<{ pending: boolean }>(
-        "SELECT EXISTS (SELECT 1 FROM alert_dispatch_attempts WHERE status = 'reserved') AS pending",
-      );
-      if (reservations.rows[0]?.pending !== false) {
-        throw new ServiceUnavailableException('Cancellation temporarily unavailable; please retry.');
-      }
-      await client.query(
-        `UPDATE subscriptions SET cancelled_at = now()
-         WHERE cancellation_token_hash = $1 AND cancelled_at IS NULL`,
-        [tokenHash(token)],
-      );
-      await client.query('COMMIT');
-    } catch (error) {
-      try { await client.query('ROLLBACK'); } catch { destroy = true; }
-      throw error;
-    } finally {
-      client.release(destroy);
-    }
-  }
 }
 
 @Injectable()
@@ -232,17 +130,13 @@ function validateToken(body: unknown): string {
   return (body as { token: string }).token;
 }
 
-type RequestInfo = { ip?: string; secure?: boolean; hostname?: string };
+type RequestInfo = { ip?: string; secure?: boolean; hostname?: string; headers?: Record<string, string | string[] | undefined> };
 type ResponseInfo = { setHeader(name: string, value: string): void };
 
 function clientIp(request: RequestInfo): string {
-  if (!request.ip) throw new ServiceUnavailableException('Subscription service unavailable.');
-  const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.ip) &&
-    ['localhost', '127.0.0.1', '::1', '[::1]'].includes(request.hostname ?? '');
-  if (!request.secure && !(process.env.NODE_ENV !== 'production' && local)) {
-    throw new ServiceUnavailableException('HTTPS is required.');
-  }
-  return request.ip;
+  const ip = subscriptionClientIp(request);
+  if (!ip) throw new ServiceUnavailableException('Subscription service unavailable.');
+  return ip;
 }
 
 async function withLimitHeader<T>(response: ResponseInfo, work: () => Promise<T>): Promise<T> {
@@ -290,6 +184,9 @@ export class SubscriptionsController {
 
 @Module({
   controllers: [SubscriptionsController],
-  providers: [SubscriptionsService, PriceDataService, PeriodicConsumer],
+  providers: [
+    SubscriptionsService, PriceDataService, PeriodicConsumer,
+    { provide: 'GROUPED_PRICE_TRANSPORT', useFactory: () => groupedPriceTransport(process.env) },
+  ],
 })
 export class SubscriptionsModule {}

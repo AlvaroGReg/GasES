@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { Pool } from 'pg';
 import { ensureDatabaseSchema } from '@gases/database';
-import { DISPATCH_ATTEMPTS_SCHEMA } from '../alert-dispatch/consumer.module';
+import { DISPATCH_RESERVATIONS_SCHEMA } from '../alert-dispatch/consumer.module';
 import { hashSubscriptionToken, migrateConfirmationAttempts } from './confirmation-mail';
 import { migrateSubscriptions } from './migration';
 import { PostgresGroupedStore } from './grouped-store';
@@ -21,7 +21,7 @@ test('grouped claims commit before send, serialize and remain handled after reje
     await ensureDatabaseSchema(pool);
     await migrateSubscriptions(pool);
     await migrateConfirmationAttempts(pool);
-    await pool.query(DISPATCH_ATTEMPTS_SCHEMA);
+    await pool.query(DISPATCH_RESERVATIONS_SCHEMA);
     await migratePeriodicStore(pool);
     const configRow = await pool.query<{ id: string }>(`INSERT INTO subscription_configurations
       (email, status, confirmed_at, national, provincial)

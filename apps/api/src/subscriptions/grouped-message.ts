@@ -33,11 +33,9 @@ export function renderGroupedMessage(input: GroupedMessageInput): { to: string; 
     ]),
   ]);
   const summary = renderSummary(input.references, input.provinceId, due, input.cancellationUrl, input.now);
-  // renderSummary owns reference formatting, coverage and cancellation copy.
-  const summaryText = due.length ? summary.text : summary.text.slice(summary.text.indexOf('\n\n') + 2);
   return {
     to: input.email,
     subject: thresholdLines.length ? 'Alertas y precios de gasóleo C' : summary.subject,
-    text: [...thresholdLines, summaryText].join('\n\n'),
+    text: [...thresholdLines, summary.text].join('\n\n'),
   };
 }
