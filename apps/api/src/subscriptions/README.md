@@ -13,20 +13,20 @@ Delivery failures are not automatically retried. The API never returns a token.
 Confirmation delivery is **disabled by default**. The injectable transport is
 used by tests; no real email is sent by the tests. The optional
 `SUBSCRIPTION_CONFIRMATION_ENABLED=true` configuration constructs the Resend
-HTTPS adapter, requiring `RESEND_API_KEY` and `RESEND_FROM`. Do not enable real
-subscriptions until actual delivery from Railway and the remaining production
-safeguards below are verified. `WEB_ORIGIN` must be HTTPS
+HTTPS adapter, requiring `RESEND_API_KEY` and `RESEND_FROM`. Confirmation,
+alert delivery, and cancellation were verified in Railway development on
+2026-12-31. `WEB_ORIGIN` must be HTTPS
 except for localhost development. Never log request bodies, email
 addresses, tokens, or token-bearing links at the proxy, API, or analytics layer.
 All subscription routes require HTTPS (except local development) and return
 `Cache-Control: no-store`, including malformed requests.
 
-Website cancellation-link requests are independently **disabled by default**.
-`SUBSCRIPTION_CANCELLATION_REQUEST_ENABLED=true` constructs the Resend adapter
-for `POST /subscriptions/cancellation-request`; it requires the same
+Website cancellation-link requests use the Resend adapter and require the same
 `RESEND_API_KEY`, `RESEND_FROM`, and `WEB_ORIGIN` settings as confirmation mail.
-Keep this flag unset until delivery and database-backed concurrency checks are
-verified. Requests use the existing explicit cancellation page and add a new
+The Railway development environment has these Resend settings configured and
+tested. Without Resend credentials the API starts, but cancellation-link
+requests are unavailable. A partial Resend configuration causes startup to fail.
+Requests use the existing explicit cancellation page and add a new
 hashed cancellation token without invalidating older links. They use the same
 normalized-email advisory lock and unresolved-attempt barrier as other mail.
 Opening the emailed link does not cancel; the user must explicitly confirm.
@@ -35,8 +35,7 @@ Unknown/inactive addresses and email-limited requests receive the same generic
 
 Price notifications are also **disabled by default**. Setting
 `SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED=true` binds the grouped scheduler to
-the same Resend HTTPS adapter. Leave it disabled until the checks below are
-complete.
+the same Resend HTTPS adapter.
 
 The fixed one-hour windows default to 10 creation requests per IP, 3 per
 normalized email, and 20 per IP independently for confirmation and
@@ -64,9 +63,7 @@ it, establish that no send remains in flight, and record a definite outcome
 and resolution time only when supported by evidence. Do not retry the same
 message; otherwise retain the unresolved record. See the read-only
 [operator investigation procedure](OPERATOR-ATTEMPTS.md). Operator resolution tooling and
-production recovery/concurrency verification remain pending.
-Do not enable real alerts until recovery and concurrency have been verified and
-delivery through Resend has been verified from Railway.
+additional deployed recovery/concurrency verification remain pending.
 
 ## PostgreSQL integration checks and email prerequisites
 
@@ -84,12 +81,11 @@ retention and interrupted database connections. The test inserts live
 snapshots and signals directly: it does not exercise the worker, a real email
 server, frontend pages, or deployed infrastructure.
 
-Before enabling real subscriptions, keep user alerts disabled and complete the
-remaining integration and operational work: verify startup migrations and scheduling in
-the deployed topology, validate cancellation races and recovery across actual
-process restarts and instances, and provide operator tooling for inspecting and
-resolving uncertain attempts without retrying them. Confirm that HTTPS, trusted
-proxy configuration and logging protections meet the SDD. Verify the Resend
-account and sender domain, and arrange a controlled Railway delivery
-test with the API key stored as a secret. Do not enable user alerts until that
-test succeeds. No real mail or credentials are required for the automated tests.
+Startup and migration execution have been validated by the Railway deployment
+and startup evidence recorded in [the deployment log](../../../../docs/deployments.md).
+Further operational verification includes scheduling in the deployed topology,
+cancellation races and recovery across actual process
+restarts and instances, and operator tooling for resolving uncertain attempts
+without retrying them. Check that HTTPS, trusted proxy configuration and logging
+protections meet the SDD. No real mail or credentials are required for the
+automated tests.

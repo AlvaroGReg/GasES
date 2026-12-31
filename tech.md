@@ -35,7 +35,7 @@ PostgreSQL provides shared persistence. The TypeScript applications use the `pg`
 | Worker | Retrieve Geoportal responses, perform ingestion-level checks, and persist the complete response and station observations to PostgreSQL. It handles ingestion only; the backend owns derived calculations and alert behavior. |
 | PostgreSQL | Store the data needed for prices, subscriptions, and notification state. |
 
-Deployment uses Docker and Railway, initially with a development environment only. The worker is a separate Railway cron service. A PostgreSQL outbox row signals a live ingestion with valid provincial prices in the same transaction as the snapshot; historical imports do not enqueue events. The API/backend owns derived price data, alert evaluation, and dispatch. Confirmation and grouped price notifications use Resend's HTTPS API through a shared adapter. Delivery remains disabled by default; end-to-end recovery, concurrency, and delivery from Railway still require verification.
+Deployment uses Docker and Railway, initially with a development environment only. The worker is a separate Railway cron service. A PostgreSQL outbox row signals a live ingestion with valid provincial prices in the same transaction as the snapshot; historical imports do not enqueue events. The API/backend owns derived price data, alert evaluation, and dispatch. Email uses Resend's HTTPS API. A subscription, alert delivery, and cancellation were verified in Railway development on 2026-12-31. Website cancellation-request email is available when Resend is configured; confirmation and grouped price notifications are separately disabled by default in code.
 
 ## Price retrieval
 
@@ -47,7 +47,7 @@ The Geoportal indicates that its current response is updated every half hour. Th
 
 ### Scheduling
 
-Railway cron runs the worker once every 24 hours at **23:24 UTC**, using the expression `24 23 * * *`. A source update was observed at **23:28 Spanish peninsular winter time**, equivalent to **22:28 UTC**. The working assumption is that publication remains at 22:28 UTC year-round, which would be 00:28 peninsular summer time; this summer behavior has not been observed. The worker therefore runs 56 minutes after the assumed publication time, without changing its UTC schedule. An earlier changed response was retrieved at 23:24 UTC (snapshot 27, compared with snapshot 26); retrieval time alone does not establish the exact publication time. Each run must finish before the next scheduled execution.
+Railway cron runs the worker once every 24 hours at **23:24 UTC**, using the expression `24 23 * * *`. This fixed UTC schedule does not depend on verifying the source's seasonal publication time. Each run must finish before the next scheduled execution.
 
 Provincial eligibility compares calendar dates; the 48-hour dispatch limit uses our ingestion signal's creation time.
 
@@ -74,7 +74,7 @@ The target product behavior is specified in the [Subscriptions SDD](specs/subscr
 
 Newly updated references at or below their selected thresholds can trigger on every valid update after confirmation. Daily and weekly updates are not threshold-dependent. Group notifications that coincide; there is no global seven-day cooldown. A backend summary scheduler runs at 00:00 UTC independently of ingestion success, with cadence and catch-up semantics defined in the SDD. Periodic updates can report an old reference with its actual date and a stale indication, or indicate unavailability. Old ingestion signals and historical imports cannot trigger a threshold alert. Include available references and dates, explain coverage, and remind recipients to contact their distributor.
 
-One configuration per email may be active after confirmation. Users can request a cancellation link from the website using their email, or use a link in an existing subscription email. Opening a link does not cancel: an explicit confirmation deactivates the entire configuration. Do not send a separate cancellation notification; retain the inactive record without an automatic time limit. The website request must protect address privacy, limit abuse, and follow the provider outcome and concurrency safeguards specified in the Subscriptions SDD. The subscription lifecycle and notification components are under development and must be integrated and verified before activation for real users.
+One configuration per email may be active after confirmation. Users can request a cancellation link from the website using their email, or use a link in an existing subscription email. Opening a link does not cancel: an explicit confirmation deactivates the entire configuration. Do not send a separate cancellation notification; retain the inactive record without an automatic time limit. The website request protects address privacy, limits abuse, and follows the provider outcome and concurrency safeguards specified in the Subscriptions SDD. Confirmation and price-notification delivery are separately disabled by default in code.
 
 Persist scheduling and notification state across process restarts. Avoid duplicate emails on retries or concurrent runs; record send outcomes and do not present failures as sent. Do not automatically retry the same message after rejection or uncertain provider acceptance; future eligible events and periods may generate new messages. Do not impose an application-level sending quota or batch size. Subscription endpoint abuse limits are specified separately in the Subscriptions SDD.
 
@@ -84,7 +84,7 @@ Delete resolved notification-attempt details 90 days after resolution while pres
 
 - Use Resend's HTTPS API for confirmation and price emails. The API uses a single-request `fetch` adapter without automatic retries. IONOS SMTP is not used by the application; it cannot deliver from Railway Hobby, and Railway documents outbound SMTP as available only on Pro and above. Do not upgrade Railway for this project.
 - Keep the existing IONOS mailbox and domain; configure a verified Resend sender so replies can continue to reach the mailbox. Review existing DNS records before making changes and never replace or remove MX records blindly. Verify the provider's domain authentication requirements without disabling existing mail or web services.
-- Store the Resend API key as a Railway secret, never in source control or chat. Confirm account activation, domain verification, sender configuration, and actual delivery from Railway before enabling real subscriptions.
+- Store the Resend API key as a Railway secret, never in source control or chat. Resend delivery has been verified in Railway development.
 - Resend's free plan currently advertises 100 emails per day and 3,000 per month; verify current limits and pricing before activation. These are provider limits, not application quotas. Do not add an application-level quota or batch size; record definite provider rejections, including quota failures, and uncertain outcomes without retrying the same message automatically.
 - Provider API acceptance is not final delivery. Classify timeouts, interrupted requests, and unclassified failures as uncertain unless definite non-acceptance is established. Prevent automatic retries, including any client-library retry, when acceptance is uncertain.
 - The project-root `opencode.json` contains the project-scoped IONOS Hosting MCP endpoint for agent use. It reads `IONOS_HOSTING_MCP_TOKEN` from the environment. That token is for OpenCode's IONOS Hosting MCP access only: do not commit it, put it in Railway, or use it as a Resend API key. The MCP can manage supported IONOS domain/DNS resources, but it does not configure mailboxes.
@@ -158,8 +158,7 @@ Keep the Geoportal adapter separate from calculations and alert logic. In partic
 
 ## Pending decisions
 
-- Resend: store `RESEND_API_KEY` as a Railway secret and configure `RESEND_FROM`; verify the sender domain and test actual delivery from the deployed environment before enabling user subscriptions.
-- Integrate threshold alerts and periodic summaries so coincident notifications share a reservation and email, including individual cancellation links. Verify recovery and concurrency coordination across senders, including cancellation races and duplicate prevention.
+- Verify recovery and concurrency coordination across senders, including cancellation races and duplicate prevention in deployed failure scenarios.
 - Configure and authenticate the project-scoped IONOS Hosting MCP by providing `IONOS_HOSTING_MCP_TOKEN` through the local agent environment. The project config is present; the token is not. Use the MCP to inspect DNS before any changes.
 - Decide the external backup provider, retention, monitoring, schedule, and restore verification before implementing the planned backup system.
-- Verify the complete subscription lifecycle, shared abuse protection, and no-same-message-retry policy described in the Subscriptions SDD, including process failures and multiple instances. Provide operator procedures or tooling for unresolved attempts before enabling real notifications.
+- Further verify shared abuse protection and the no-same-message-retry policy described in the Subscriptions SDD, including process failures and multiple instances. Provide operator tooling for resolving unresolved attempts.

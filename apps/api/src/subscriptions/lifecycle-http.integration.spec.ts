@@ -54,6 +54,8 @@ test('HTTP lifecycle sends only simulated confirmation and requires explicit act
     assert.equal(created.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await created.json(), { message: 'If eligible, further instructions will be sent.' });
     assert.equal(messages.length, 1);
+    const token = (route: string) => new RegExp(`#/${route}#token=([A-Za-z0-9_-]{43})`).exec(messages.at(-1)!)![1];
+    const oldConfirm = token('confirmar');
     const request = await post('/cancellation-request', { email: ' User@example.com ' });
     assert.equal(request.status, 202);
     assert.equal(request.headers.get('cache-control'), 'no-store');
@@ -65,8 +67,6 @@ test('HTTP lifecycle sends only simulated confirmation and requires explicit act
     assert.equal(unknownRequest.status, 202);
     assert.deepEqual(await unknownRequest.json(), { message: 'If eligible, further instructions will be sent.' });
     assert.equal(messages.length, 2, 'unknown addresses do not send mail');
-    const token = (route: string) => new RegExp(`#/${route}#token=([A-Za-z0-9_-]{43})`).exec(messages.at(-1)!)![1];
-    const oldConfirm = token('confirmar');
     assert.equal((await pool.query("SELECT status FROM subscription_configurations")).rows[0].status, 'pending');
     await post('', { ...input, national: { mode: 'periodic', frequency: 'daily' } });
     const confirmation = token('confirmar');

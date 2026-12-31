@@ -36,10 +36,11 @@ Replace the example credentials and database name as needed. Check the test
 summary for skipped tests. The grouped dispatch integration and its remaining
 verification work are described in [Alert dispatch integration](apps/api/src/alert-dispatch/INTEGRATION.md).
 
-**Subscriptions and alerts are not ready for real subscribers.** Integration,
-recovery and concurrency safeguards still need to be completed and verified,
-and Resend HTTPS delivery from Railway has not been implemented or tested. Do not enable them
-for real subscribers. The intended behavior is described in the
+Confirmation, price alerts, and cancellation have been verified in Railway
+development: on 2026-12-31 a subscription was created, an alert was received,
+and the subscription was cancelled. Further failure and concurrency scenarios
+are described in [Alert dispatch integration](apps/api/src/alert-dispatch/INTEGRATION.md).
+The intended behavior is described in the
 [Subscriptions SDD](specs/subscriptions/sdd.md).
 
 - Frontend: <http://localhost:5173>
@@ -60,8 +61,9 @@ The PostgreSQL data is stored in the `postgres_data` Docker volume. On startup, 
 - `GET /prices/history?period=1y` for national history. Supported periods are `1y`, `6m`, `3m`, and `1m`; add `provinceId=<Geoportal ID>` for a provincial series.
 - `GET /prices/observations?limit=20` for a bounded list of station prices from the latest current-price snapshot (limit 1–100).
 
-The subscription API is under development; its target contract is documented
-in the [Subscriptions SDD](specs/subscriptions/sdd.md).
+The subscription API includes website cancellation-link requests and explicit
+link-based cancellation. The target contract is documented in the
+[Subscriptions SDD](specs/subscriptions/sdd.md).
 
 ## Scheduled worker
 
@@ -92,22 +94,26 @@ Reference variables use the exact Railway service name, which is case-sensitive.
 
 The worker configuration schedules one run daily at 23:24 UTC and disables automatic restarts; failed runs require investigation. The API initializes the schema and imports missing historical dates in the background. Check the API's `/health`, the web page and its price requests, and the worker logs after its scheduled execution. An empty database can take time to populate.
 
+After each publication, verify the specific Railway deployment results and
+record the outcome and relevant health checks in [the deployment log](docs/deployments.md).
+Record failures and checks that could not be completed; do not treat a worker
+build as proof that its scheduled execution succeeded.
+
 A future backup system is planned using daily PostgreSQL `pg_dump` exports from a
 Railway cron to encrypted external storage. It will be implemented after the
 functionality is in place and does not block development or subscriptions. The storage provider, retention, monitoring, schedule, and
 restore verification remain to be decided. A daily dump cannot recover changes
 made after the latest successful backup.
 
-Subscription mail uses Resend over HTTPS through the API. Configure
-`RESEND_API_KEY` as a Railway secret and set `RESEND_FROM`. Verify the sender
-domain after inspecting existing DNS records; do not replace IONOS MX records.
-Keep delivery disabled until sender verification and a controlled Railway
-delivery test are complete.
-Agree a test recipient and verify actual delivery from Railway before enabling
-real subscriptions.
+Subscription mail uses Resend over HTTPS through the API. The Railway
+development environment has the required Resend settings configured and tested.
+Cancellation-request email is available when Resend is configured; without its
+credentials, the local API starts but cannot send cancellation links.
+`RESEND_API_KEY` must remain a Railway secret and `RESEND_FROM` must use the
+verified sender. Inspect existing DNS records before changing sender-domain
+configuration; do not replace IONOS MX records.
 
-Confirmation and price delivery are disabled by default. Do not enable real
-subscriptions until the Resend integration and verification work is complete.
-Provider acceptance does not mean that a message was delivered. The intended handling of failed and
-uncertain sends is documented in the
+Confirmation and price delivery are disabled by default in code and use separate
+enable switches. Provider acceptance does not mean that a message
+was delivered. The intended handling of failed and uncertain sends is documented in the
 [Subscriptions SDD](specs/subscriptions/sdd.md).

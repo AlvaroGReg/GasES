@@ -26,8 +26,7 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
   private readonly pool = new Pool({ connectionString: process.env.DATABASE_URL });
   private readonly rateLimits = readRateLimitConfig(process.env);
   private cancellationRequestMail?: CancellationRequestMail;
-  // Explicitly injected in tests; production delivery remains disabled until
-  // SMTP and the remaining dispatch safeguards have been verified.
+  // Explicitly injected in tests; confirmation and price notifications remain separately gated.
   constructor(@Optional() @Inject('CONFIRMATION_MAIL') private confirmationMail?: ConfirmationMail) {}
 
   async onModuleInit(): Promise<void> {
@@ -46,7 +45,7 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
         process.env.WEB_ORIGIN,
       );
     }
-    if (process.env.SUBSCRIPTION_CANCELLATION_REQUEST_ENABLED === 'true') {
+    if (process.env.RESEND_API_KEY || process.env.RESEND_FROM) {
       if (!process.env.WEB_ORIGIN) throw new Error('WEB_ORIGIN is required for cancellation links.');
       const resend = createResendAdapter(process.env);
       this.cancellationRequestMail = new CancellationRequestMail(
