@@ -41,18 +41,32 @@ const lockSql = "hashtextextended('gases.subscription.email:' || $1, 0)";
 
 /** Run during controlled schema setup, before enabling this orchestration. */
 export async function migrateConfirmationAttempts(pool: Pool): Promise<void> {
-  await pool.query(`CREATE TABLE IF NOT EXISTS subscription_mail_attempts (
+  const client = await pool.connect();
+  try {
+  await client.query('BEGIN');
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('gases.subscription_mail_attempts.migrations', 0))");
+  await client.query(`CREATE TABLE IF NOT EXISTS subscription_mail_attempts (
     id UUID PRIMARY KEY,
     email TEXT NOT NULL CHECK (email <> '' AND email = lower(btrim(email))),
-    kind TEXT NOT NULL CHECK (kind IN ('confirmation', 'price')),
+    kind TEXT NOT NULL CHECK (kind IN ('confirmation', 'price', 'cancellation-request')),
     outcome TEXT NOT NULL CHECK (outcome IN ('reserved', 'accepted', 'rejected', 'uncertain')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     resolved_at TIMESTAMPTZ,
     CHECK ((outcome IN ('reserved', 'uncertain') AND resolved_at IS NULL)
       OR (outcome IN ('accepted', 'rejected') AND resolved_at IS NOT NULL))
   )`);
-  await pool.query(`CREATE INDEX IF NOT EXISTS subscription_mail_attempts_blocking_email_idx
+  await client.query(`ALTER TABLE subscription_mail_attempts
+    DROP CONSTRAINT IF EXISTS subscription_mail_attempts_kind_check`);
+  await client.query(`ALTER TABLE subscription_mail_attempts
+    ADD CONSTRAINT subscription_mail_attempts_kind_check
+    CHECK (kind IN ('confirmation', 'price', 'cancellation-request'))`);
+  await client.query(`CREATE INDEX IF NOT EXISTS subscription_mail_attempts_blocking_email_idx
     ON subscription_mail_attempts (email) WHERE outcome IN ('reserved', 'uncertain')`);
+  await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally { client.release(); }
 }
 
 /** All future price senders must use this same attempts table and email lock. */

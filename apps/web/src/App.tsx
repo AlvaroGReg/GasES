@@ -3,6 +3,7 @@ import { AboutPage } from './pages/AboutPage';
 import { HomePage } from './pages/HomePage';
 import { InformationPage } from './pages/InformationPage';
 import { SubscriptionPage } from './pages/SubscriptionPage';
+import { CancellationRequestPage } from './pages/CancellationRequestPage';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { AgregFloatingLink } from './components/AgregFloatingLink';
@@ -28,7 +29,7 @@ function getInitialTheme(): Theme {
 
 function getCurrentPage(): Page {
   const route = window.location.hash.slice(2).split('#')[0];
-  return route === 'informacion' || route === 'sobre' || route === 'suscripcion' ? route : 'inicio';
+  return route === 'informacion' || route === 'sobre' || route === 'suscripcion' || route === 'solicitar-baja' ? route : 'inicio';
 }
 
 export function App() {
@@ -85,7 +86,7 @@ export function App() {
             <div className="page-shell">
                 <Header theme={theme} toggleTheme={toggleTheme} />
                 <main>
-                    {page === 'inicio' ? <HomePage theme={theme} /> : page === 'informacion' ? <InformationPage /> : page === 'suscripcion' ? <SubscriptionPage /> : <AboutPage />}
+                    {page === 'inicio' ? <HomePage theme={theme} /> : page === 'informacion' ? <InformationPage /> : page === 'suscripcion' ? <SubscriptionPage /> : page === 'solicitar-baja' ? <CancellationRequestPage /> : <AboutPage />}
                 </main>
                 <Footer navigate={navigate} />
             </div>

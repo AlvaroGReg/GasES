@@ -29,7 +29,20 @@ export const endpointRateLimitSchema = `
   );
 `;
 
-export type RateLimitConfig = { creationIp: number; creationEmail: number; endpointIp: number };
+export const cancellationRequestRateLimitSchema = `
+  CREATE TABLE IF NOT EXISTS subscription_cancellation_request_rate_limits (
+    key_hash TEXT PRIMARY KEY,
+    window_started_at TIMESTAMPTZ NOT NULL,
+    attempts INTEGER NOT NULL CHECK (attempts > 0)
+  );
+  CREATE INDEX IF NOT EXISTS subscription_cancellation_request_rate_limits_expiry_idx
+    ON subscription_cancellation_request_rate_limits (window_started_at);
+`;
+
+export type RateLimitConfig = {
+  creationIp: number; creationEmail: number; endpointIp: number;
+  cancellationRequestIp: number; cancellationRequestEmail: number;
+};
 
 export function readRateLimitConfig(env: NodeJS.ProcessEnv): RateLimitConfig {
   const read = (name: string, fallback: number): number => {
@@ -44,6 +57,8 @@ export function readRateLimitConfig(env: NodeJS.ProcessEnv): RateLimitConfig {
     creationIp: read('SUBSCRIPTION_RATE_LIMIT_CREATION_IP', 10),
     creationEmail: read('SUBSCRIPTION_RATE_LIMIT_CREATION_EMAIL', 3),
     endpointIp: read('SUBSCRIPTION_RATE_LIMIT_ENDPOINT_IP', 20),
+    cancellationRequestIp: read('SUBSCRIPTION_RATE_LIMIT_CANCELLATION_REQUEST_IP', 10),
+    cancellationRequestEmail: read('SUBSCRIPTION_RATE_LIMIT_CANCELLATION_REQUEST_EMAIL', 3),
   };
 }
 
@@ -101,6 +116,44 @@ export async function checkEndpointLimit(
   return count.attempts > limit
     ? { kind: 'ip-limited', retryAfterSeconds: count.retry }
     : { kind: 'allowed' };
+}
+
+export async function checkCancellationRequestLimit(
+  pool: Pool, ip: string, email: string, limits: { ip: number; email: number } = { ip: 10, email: 3 },
+): Promise<CreationLimitResult> {
+  const client = await pool.connect();
+  const key = (domain: 'ip' | 'email', value: string) =>
+    createHash('sha256').update(`subscription-cancellation-request:${domain}\0`).update(value).digest('hex');
+  const incrementRequest = async (hash: string) => {
+    const result = await client.query<{ attempts: number; retry: number }>(`
+      INSERT INTO subscription_cancellation_request_rate_limits AS limits
+        (key_hash, window_started_at, attempts) VALUES ($1, clock_timestamp(), 1)
+      ON CONFLICT (key_hash) DO UPDATE SET (window_started_at, attempts) = (
+        SELECT CASE WHEN limits.window_started_at <= t.now - INTERVAL '1 hour' THEN t.now ELSE limits.window_started_at END,
+          CASE WHEN limits.window_started_at <= t.now - INTERVAL '1 hour' THEN 1
+            ELSE LEAST(limits.attempts::BIGINT + 1, 2147483647)::INTEGER END
+        FROM (SELECT clock_timestamp() AS now OFFSET 0) t
+      )
+      RETURNING attempts, GREATEST(1, CEIL(EXTRACT(EPOCH FROM
+        (window_started_at + INTERVAL '1 hour' - clock_timestamp()))))::INTEGER AS retry
+    `, [hash]);
+    return result.rows[0];
+  };
+  try {
+    await client.query('BEGIN');
+    const ipCount = await incrementRequest(key('ip', ip));
+    const emailCount = await incrementRequest(key('email', email.trim().toLowerCase()));
+    const category = ipCount.attempts > limits.ip ? 'cancellation-request-ip'
+      : emailCount.attempts > limits.email ? 'cancellation-request-email' : null;
+    if (category) await recordThrottle(client, category);
+    await client.query('COMMIT');
+    if (ipCount.attempts > limits.ip) return { kind: 'ip-limited', retryAfterSeconds: ipCount.retry };
+    if (emailCount.attempts > limits.email) return { kind: 'email-limited' };
+    return { kind: 'allowed' };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally { client.release(); }
 }
 
 export type CreationLimitResult =
