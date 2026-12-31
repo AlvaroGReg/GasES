@@ -10,7 +10,8 @@ type Response = {
 // Registered before body parsing so even malformed JSON receives these headers.
 export function subscriptionHttpSecurity(req: Request, res: Response, next: () => void): void {
   const path = req.path.toLowerCase();
-  if (path !== '/subscriptions' && !path.startsWith('/subscriptions/')) return next();
+  if (path !== '/subscriptions' && !path.startsWith('/subscriptions/') &&
+    path !== '/operator/subscriptions' && !path.startsWith('/operator/subscriptions/')) return next();
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');
   if (!subscriptionClientIp(req)) {

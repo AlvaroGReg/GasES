@@ -47,6 +47,11 @@ test('subscription security headers and HTTPS apply before body parsing', () => 
   assert.equal(headers['Referrer-Policy'], 'no-referrer');
   subscriptionHttpSecurity({ path: '/subscriptions/confirm', ip: '192.0.2.1', secure: true }, res, () => { nextCalled = true; });
   assert.equal(nextCalled, true);
+  nextCalled = false;
+  status = 200;
+  subscriptionHttpSecurity({ path: '/operator/subscriptions/1/send', ip: '192.0.2.1', secure: false }, res, () => { nextCalled = true; });
+  assert.equal(status, 503);
+  assert.equal(nextCalled, false);
 });
 
 test('HTTP middleware rejects spoofed forwarding and covers malformed JSON', async () => {

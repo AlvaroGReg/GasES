@@ -10,6 +10,7 @@ export interface GroupedReservation {
   snapshotIds: string[];
   scopes: PeriodicScope[];
   cancellationToken: string;
+  preferences: { national: ReferencePreference | null; provincial: (ReferencePreference & { provinceId: string }) | null };
 }
 
 export type GroupedSendResult =
@@ -32,6 +33,7 @@ export class PostgresGroupedStore {
     periods: DuePeriod[],
     now: Date,
     send: (reservation: GroupedReservation) => Promise<ConfirmationOutcome>,
+    manual = false,
   ): Promise<GroupedSendResult> {
     if (!Number.isFinite(now.getTime()) || !/^[1-9]\d*$/.test(configuration.id) ||
       snapshotIds.some(id => !/^[1-9]\d*$/.test(id)) ||
@@ -66,7 +68,7 @@ export class PostgresGroupedStore {
       }
       const active = await client.query<{
         national: ReferencePreference | null;
-        provincial: ReferencePreference | null;
+        provincial: (ReferencePreference & { provinceId: string }) | null;
         confirmed_at: Date;
       }>(`SELECT national, provincial, confirmed_at
           FROM subscription_configurations WHERE id = $1 AND email = $2
@@ -78,7 +80,7 @@ export class PostgresGroupedStore {
         return { status: 'skipped', reason: 'inactive' };
       }
       const reservedSnapshots: string[] = [];
-      if (current.national?.mode === 'threshold' || current.provincial?.mode === 'threshold') {
+      if (!manual && (current.national?.mode === 'threshold' || current.provincial?.mode === 'threshold')) {
         // Lock events so completion cannot race the pending check before commit.
         const events = await client.query<{ snapshot_id: string }>(
           `SELECT e.snapshot_id::text FROM alert_dispatch_events e
@@ -95,7 +97,7 @@ export class PostgresGroupedStore {
         }
       }
       const scopes: PeriodicScope[] = [];
-      for (const item of periods) {
+      for (const item of manual ? [] : periods) {
         const preference = current[item.scope];
         if (!preference || preference.mode !== 'periodic' || preference.frequency !== item.frequency) continue;
         const due = latestDuePeriod(current.confirmed_at, item.frequency, now);
@@ -108,7 +110,7 @@ export class PostgresGroupedStore {
            RETURNING scope`, [configuration.id, item.scope, item.period]);
         if (claimed.rowCount) scopes.push(item.scope);
       }
-      if (!reservedSnapshots.length && !scopes.length) {
+      if (!manual && !reservedSnapshots.length && !scopes.length) {
         await client.query('COMMIT');
         transaction = false;
         return { status: 'skipped', reason: 'not-due' };
@@ -119,6 +121,8 @@ export class PostgresGroupedStore {
         [configuration.id, hashSubscriptionToken(cancellationToken)]);
       await client.query("INSERT INTO subscription_mail_attempts (id, email, kind, outcome) VALUES ($1, $2, 'price', 'reserved')",
         [attemptId, email]);
+      if (manual) await client.query(`INSERT INTO subscription_manual_attempt_details (attempt_id, configuration_id)
+        VALUES ($1, $2)`, [attemptId, configuration.id]);
       for (const snapshotId of reservedSnapshots) {
         await client.query(`INSERT INTO subscription_threshold_attempt_details (attempt_id, snapshot_id, configuration_id)
           VALUES ($1, $2, $3)`, [attemptId, snapshotId, configuration.id]);
@@ -132,7 +136,8 @@ export class PostgresGroupedStore {
       if (connectionLost) throw new Error('Email lock connection was lost');
       let outcome: ConfirmationOutcome = 'uncertain';
       try {
-        const result = await send({ cancellationToken, snapshotIds: reservedSnapshots, scopes });
+        const result = await send({ cancellationToken, snapshotIds: reservedSnapshots, scopes,
+          preferences: { national: current.national, provincial: current.provincial } });
         if (result === 'accepted' || result === 'rejected') outcome = result;
       } catch {
         // Acceptance is unknown; never automatically retry.

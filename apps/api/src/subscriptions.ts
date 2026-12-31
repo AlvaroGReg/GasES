@@ -14,6 +14,7 @@ import { createResendAdapter } from './email/resend';
 import { PeriodicConsumer } from './subscriptions/periodic-consumer';
 import { PriceDataService } from './price-data.service';
 import { subscriptionClientIp } from './subscriptions/request-security';
+import { ManualSendController, ManualSendService } from './subscriptions/manual-send';
 
 export function groupedPriceTransport(env: NodeJS.ProcessEnv) {
   if (env.SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED !== 'true') return null;
@@ -229,9 +230,9 @@ export class SubscriptionsController {
 }
 
 @Module({
-  controllers: [SubscriptionsController],
+  controllers: [SubscriptionsController, ManualSendController],
   providers: [
-    SubscriptionsService, PriceDataService, PeriodicConsumer,
+    SubscriptionsService, PriceDataService, PeriodicConsumer, ManualSendService,
     { provide: 'GROUPED_PRICE_TRANSPORT', useFactory: () => groupedPriceTransport(process.env) },
   ],
 })

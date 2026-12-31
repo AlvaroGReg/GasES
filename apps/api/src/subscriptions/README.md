@@ -37,6 +37,34 @@ Price notifications are also **disabled by default**. Setting
 `SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED=true` binds the grouped scheduler to
 the same Resend HTTPS adapter.
 
+### Operator: force a price email
+
+Set `SUBSCRIPTION_OPERATOR_TOKEN` to a randomly generated secret of at least 32
+characters in the server's secret configuration. Without it this endpoint is
+disabled. Never commit or log the secret or Authorization headers. Use HTTPS
+(localhost HTTP is permitted only outside production), and ensure the edge
+does not record authorization headers. Price notifications, Resend and
+`WEB_ORIGIN` must also be configured as above.
+
+Send `POST /operator/subscriptions/{id}/send` with
+`Authorization: Bearer <operator-secret>` and no request body. Obtain the
+numeric ID from `subscription_configurations` using an authorized database
+connection. Only active, confirmed configurations can be sent. Both selected
+references are included together with the normal text and latest available
+prices, even if a threshold is not met. The operation creates a separate
+durable price attempt and cancellation token; it does not reserve a scheduled
+period or ingestion event. A simultaneous scheduled send can produce a second
+email. A reserved or uncertain attempt blocks this operation and vice versa.
+
+The response is `200` with `{"outcome":"accepted"}`, `"rejected"`, or
+`"uncertain"`; acceptance means provider acceptance, not delivery. `400` means
+an invalid ID, `401` invalid or missing credentials, `404` no active confirmed
+configuration, `409` a blocking unresolved attempt, and `503` price delivery
+is unavailable. An unexpected server error after reservation can also leave an
+unresolved attempt: investigate before another request. There are no automatic
+retries, and operators should not repeat a request after an uncertain outcome.
+Resolved manual attempt details follow the same 90-day retention as other attempts.
+
 The fixed one-hour windows default to 10 creation requests per IP, 3 per
 normalized email, and 20 per IP independently for confirmation and
 cancellation. Positive integer overrides are `SUBSCRIPTION_RATE_LIMIT_CREATION_IP`,
