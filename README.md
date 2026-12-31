@@ -94,6 +94,11 @@ Reference variables use the exact Railway service name, which is case-sensitive.
 
 The worker configuration schedules one run daily at 23:24 UTC and disables automatic restarts; failed runs require investigation. The API initializes the schema and imports missing historical dates in the background. Check the API's `/health`, the web page and its price requests, and the worker logs after its scheduled execution. An empty database can take time to populate.
 
+After each publication, verify the specific Railway deployment results and
+record the outcome and relevant health checks in [the deployment log](docs/deployments.md).
+Record failures and checks that could not be completed; do not treat a worker
+build as proof that its scheduled execution succeeded.
+
 A future backup system is planned using daily PostgreSQL `pg_dump` exports from a
 Railway cron to encrypted external storage. It will be implemented after the
 functionality is in place and does not block development or subscriptions. The storage provider, retention, monitoring, schedule, and

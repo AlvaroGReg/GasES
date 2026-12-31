@@ -81,8 +81,10 @@ retention and interrupted database connections. The test inserts live
 snapshots and signals directly: it does not exercise the worker, a real email
 server, frontend pages, or deployed infrastructure.
 
-Further operational verification includes startup migrations and scheduling in
-the deployed topology, cancellation races and recovery across actual process
+Startup and migration execution have been validated by the Railway deployment
+and startup evidence recorded in [the deployment log](../../../../docs/deployments.md).
+Further operational verification includes scheduling in the deployed topology,
+cancellation races and recovery across actual process
 restarts and instances, and operator tooling for resolving uncertain attempts
 without retrying them. Check that HTTPS, trusted proxy configuration and logging
 protections meet the SDD. No real mail or credentials are required for the
