@@ -2,6 +2,7 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  html?: string;
 }
 
 export type MailOutcome =
@@ -47,7 +48,10 @@ export class ResendAdapter {
           Authorization: `Bearer ${this.config.apiKey}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ from: this.config.from, to: [to], subject: message.subject, text: message.text }),
+        body: JSON.stringify({
+          from: this.config.from, to: [to], subject: message.subject, text: message.text,
+          ...(message.html ? { html: message.html } : {}),
+        }),
       });
       if (response.status >= 200 && response.status < 300) {
         const body: unknown = await response.json();

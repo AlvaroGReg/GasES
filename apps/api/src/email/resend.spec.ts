@@ -25,6 +25,17 @@ test('sends one recipient through Resend HTTPS and accepts only a response with 
   });
 });
 
+test('includes HTML when the message provides it', async () => {
+  let payload: Record<string, unknown> | undefined;
+  const adapter = new ResendAdapter(config, async (_url, init) => {
+    payload = JSON.parse(String(init?.body));
+    return Response.json({ id: 'email-id' }, { status: 201 });
+  });
+  await adapter.send({ ...message, html: '<p>Hello</p>' });
+  assert.equal(payload?.html, '<p>Hello</p>');
+  assert.equal(payload?.text, message.text);
+});
+
 test('classifies explicit provider rejection and ambiguous outcomes without retrying', async () => {
   let calls = 0;
   const adapter = new ResendAdapter(config, async () => {

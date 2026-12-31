@@ -40,8 +40,9 @@ test('manual message renders all selected reasons normally, regardless of thresh
     provinces: [{ provinceId: '01', province: 'Álava', price: 1.9, observationCount: 2,
       dataDate: '2026-01-02', sourceDate: '2026-01-02', retrievedAt: 'b' }],
   }, 'https://example.com', new Date('2026-01-03T00:00:00Z'));
-  assert.match(result.text, /Umbral nacional: 1\.5 €/);
-  assert.match(result.text, /1\.8500 €/);
+  assert.match(result.text, /Alerta de precio/);
+  assert.match(result.text, /Umbral nacional: objetivo 1\.5 €/);
+  assert.match(result.text, /Precio actual: 1\.8500 €/);
   assert.match(result.text, /Resumen periódico: provincial/);
   assert.match(result.text, /Provincia Álava: 1\.90 €/);
   assert.doesNotMatch(result.text, /manual/i);

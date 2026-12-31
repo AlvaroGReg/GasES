@@ -22,7 +22,7 @@ export class PeriodicConsumer implements OnApplicationBootstrap, OnModuleDestroy
 
   constructor(private readonly prices: PriceDataService,
     @Optional() @Inject('GROUPED_PRICE_TRANSPORT') private readonly transport?: {
-      send(message: { to: string; subject: string; text: string }): Promise<ConfirmationOutcome>;
+      send(message: { to: string; subject: string; text: string; html?: string }): Promise<ConfirmationOutcome>;
     } | null) {}
 
   async onApplicationBootstrap(): Promise<void> {

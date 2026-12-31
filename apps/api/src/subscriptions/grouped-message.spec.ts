@@ -20,15 +20,24 @@ test('groups threshold reasons and summaries with latest dated context and cance
     },
   });
   assert.equal(message.to, 'user@example.com');
-  assert.match(message.text, /Umbral nacional: 1\.2345/);
-  assert.match(message.text, /Umbral provincial \(código 02\): 1\.3000/);
-  assert.match(message.text, /referencia que activó la alerta: 1\.2345/);
+  assert.match(message.text, /Alerta de precio/);
+  assert.match(message.text, /Umbral nacional: objetivo 1\.2345 €\/l\. Precio actual: 1\.2345 €\/l\./);
+  assert.match(message.text, /Umbral provincial \(Albacete\): objetivo 1\.3000 €\/l\./);
+  assert.doesNotMatch(message.text, /código 02|Umbral[^\n]*€\/l;/);
   assert.match(message.text, /Resumen periódico: nacional y provincial/);
   assert.match(message.text, /Nacional: 1\.20/);
   assert.match(message.text, /01\/10\/2026 12:00:00; 2 observaciones; datos obsoletos/);
   assert.match(message.text, /cobertura es limitada/);
   assert.match(message.text, /distribuidor/);
   assert.ok(message.text.includes(cancellationUrl));
+  assert.match(message.html, /logo-email\.svg/);
+  assert.match(message.html, /font-size:11px/);
+  assert.match(message.html, /href="https:\/\/example\.test\/#\/cancel\?token=individual"/);
+  assert.match(message.html, /Los precios proceden de estaciones terrestres/);
+  assert.match(message.html, /Precio actual:/);
+  assert.doesNotMatch(message.html, /código 02|€\/l;/);
+  assert.match(message.html, /font-size:13px;color:#0a3b3d">Nacional:/);
+  assert.match(message.html, /font-size:13px;color:#0a3b3d">Provincia Albacete:/);
 });
 
 test('threshold-only message reports unavailable province without inventing a date', () => {

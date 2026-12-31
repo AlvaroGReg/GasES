@@ -5,7 +5,7 @@ import { SubscriptionConfigurationInput } from './configuration-repository';
 
 export type ConfirmationOutcome = 'accepted' | 'rejected' | 'uncertain';
 export interface ConfirmationTransport {
-  send(message: { to: string; subject: string; text: string }): Promise<ConfirmationOutcome>;
+  send(message: { to: string; subject: string; text: string; html?: string }): Promise<ConfirmationOutcome>;
 }
 
 export interface ConfirmationTokens {
