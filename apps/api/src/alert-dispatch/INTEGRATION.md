@@ -25,9 +25,8 @@ transaction reserves event identities, due scope high-water marks, a price
 attempt and a fresh cancellation token hash. The lock remains held through the
 send and outcome recording. Coincident reasons are included in one message;
 missed periodic backlog is skipped. The Nest consumer uses the Resend HTTPS
-adapter when `SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED=true`; keep it disabled
-until actual delivery and remaining safeguards have been verified. Tests inject
-a simulated transport.
+adapter when `SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED=true`. An alert was
+received in Railway development on 2026-12-31. Tests inject a simulated transport.
 
 ## Verification
 
@@ -35,9 +34,7 @@ For repeatable runs, set `TEST_DATABASE_URL` to a dedicated disposable database,
 not the development database; see the [test instructions](../../../README.md#development).
 The suite skips database integration tests when that variable is absent.
 
-Before enabling actual notifications:
+Further verification:
 
 - Security-review cancellation and connection-loss races across all senders;
   add full process-kill/recovery and deployed multi-instance tests.
-- Verify actual Resend delivery from Railway. Do not enable real subscriptions
-  or dispatch until these tasks are complete.

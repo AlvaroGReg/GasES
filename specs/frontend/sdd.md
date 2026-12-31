@@ -15,7 +15,7 @@ Describe the full GasEs frontend: its shared shell, navigation, theme preference
 - Define the price-data contract the frontend consumes from the API, including derived references, history, and recent station observations.
 - Document current API integration status and any remaining placeholders.
 
-The subscription flow is specified in the [Subscriptions SDD](../subscriptions/sdd.md). The frontend provides creation, email confirmation, and link-based cancellation pages. Actual email delivery remains disabled until the backend is configured and verified.
+The subscription flow is specified in the [Subscriptions SDD](../subscriptions/sdd.md). The frontend provides creation, email confirmation, cancellation-link requests, and link-based cancellation pages. Confirmation, an alert, and cancellation were verified in Railway development on 2026-12-31. Cancellation-request email is available when Resend is configured; confirmation and price email are separately disabled by default in code.
 
 ## Frontend structure
 

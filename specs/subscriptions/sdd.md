@@ -4,7 +4,7 @@
 
 Define the agreed product behavior for creating, confirming, receiving, and cancelling gas oil C price subscriptions. This is the target design for frontend and backend developers, not a claim that the functionality is implemented. It supersedes earlier subscription rules, including the seven-day per-address email cooldown.
 
-The implementation must be verified before subscriptions are enabled for real users. Price calculation and source limitations remain as specified in [Technical Architecture](../../tech.md) and the [Frontend SDD](../frontend/sdd.md).
+Subscription creation, alert delivery, and cancellation were verified in Railway development on 2026-12-31. Price calculation and source limitations remain as specified in [Technical Architecture](../../tech.md) and the [Frontend SDD](../frontend/sdd.md).
 
 ## Subscription configuration
 
@@ -54,7 +54,7 @@ Do not apply the former global seven-day cooldown: send qualifying threshold ale
 
 ## Email provider outcomes and retries
 
-Classify a send as accepted only when provider acceptance is definite, rejected only when non-acceptance is definite, and uncertain otherwise, including unclassified exceptions, timeouts and interrupted requests. Acceptance means the provider accepted the message, not proof of final delivery. Resend's HTTPS API is the selected initial transport; its integration and the interpretation of its specific responses must be verified before enabling real subscriptions.
+Classify a send as accepted only when provider acceptance is definite, rejected only when non-acceptance is definite, and uncertain otherwise, including unclassified exceptions, timeouts and interrupted requests. Acceptance means the provider accepted the message, not proof of final delivery. Resend's HTTPS API is the selected transport; delivery has been verified in Railway development.
 
 Do not automatically retry the same confirmation, cancellation-request, threshold, or summary message, including after a definite rejection. Record the outcome and make failures visible to operators without logging email addresses or message contents. A later eligible threshold event or summary period is a new message and can be attempted; a user may submit a new confirmation or cancellation-link request, subject to the existing address-level send safeguards. Do not reclassify a failed summary as sent. A rejected summary period does not move the cadence anchor or generate catch-up retries. A `reserved` or uncertain attempt blocks further sends to the address until an operator reviews and resolves it; this takes precedence over normal cadence. Do not impose a sending quota or batching cap.
 
@@ -74,7 +74,7 @@ Provide a discoverable website entry point to request cancellation using only an
 
 The backend owns eligibility validation, active-email uniqueness, confirmation and cancellation, reference evaluation, periodic scheduling, dispatch, and persistent notification state. It must enforce the rules even when a client bypasses the form. Coordinate cancellation and sending to avoid dispatching a configuration after cancellation is confirmed. Provincial eligibility uses calendar dates without a source time zone; the 48-hour dispatch check uses the creation time of our ingestion signal.
 
-Keep the existing safety requirements: durable ingestion signals, duplicate prevention and concurrency coordination, provider outcome recording, no automatic retry when acceptance is uncertain, and verified delivery from Railway before real subscriptions are enabled. See [Technical Architecture](../../tech.md).
+Keep the existing safety requirements: durable ingestion signals, duplicate prevention and concurrency coordination, provider outcome recording, and no automatic retry when acceptance is uncertain. See [Technical Architecture](../../tech.md).
 
 ### Target API contract
 
