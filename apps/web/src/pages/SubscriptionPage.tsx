@@ -99,8 +99,12 @@ export function SubscriptionPage() {
   }
 
   return <section className="subscription-page">
-    <h1>{m.title}</h1><p>{m.intro}</p><p>{m.limitations}</p><p>{m.precision}</p>
-    {status === 'success' ? <p className="subscription-message" role="status">{m.success}</p> :
+    <h1>{m.title}</h1>
+    {status === 'success' ? <div className="subscription-confirmation" role="status">
+      <p className="subscription-confirmation__primary">{m.successEmail}</p>
+      <p className="subscription-confirmation__secondary">{m.successPreferences}</p>
+    </div> : <>
+      <p>{m.intro}</p><p>{m.limitations}</p><p>{m.precision}</p>
       <form onSubmit={submit} noValidate>
         <label htmlFor="subscription-email">{m.email}</label>
         <input id="subscription-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
@@ -108,6 +112,7 @@ export function SubscriptionPage() {
         {scopeFields('provincial', provincial, setProvincial)}
         {(status === 'invalid' || status === 'error') && <p className="subscription-error" role="alert">{status === 'invalid' ? m.invalid : m.error}</p>}
         <button type="submit" disabled={status === 'sending'}>{status === 'sending' ? m.sending : m.submit}</button>
-      </form>}
+      </form>
+    </>}
   </section>;
 }

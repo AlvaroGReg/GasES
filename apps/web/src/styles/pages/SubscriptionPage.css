@@ -14,4 +14,7 @@
 :root[data-theme='dark'] .subscription-page button { color: #101b1c; }
 .subscription-page :focus-visible { outline: 3px solid #d48700; outline-offset: 3px; }
 .subscription-error { font-weight: 700; color: #bf403b; }
-.subscription-message { padding: 16px; border: 1px solid var(--green); border-radius: 8px; }
+.subscription-confirmation { display: grid; gap: 20px; margin-top: 32px; }
+.subscription-confirmation p { margin: 0; }
+.subscription-confirmation__primary { padding: 20px; border: 2px solid var(--green); border-radius: 10px; font-size: 1.2rem; font-weight: 700; }
+.subscription-confirmation__secondary { padding-inline: 4px; }

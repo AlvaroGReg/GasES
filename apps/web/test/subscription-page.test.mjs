@@ -83,7 +83,11 @@ test('submits independently selected national threshold and provincial weekly up
         national: { mode: 'threshold', targetPrice: '1.2345' },
         provincial: { provinceId: '28', mode: 'periodic', frequency: 'weekly' },
     });
-    assert.match(document.querySelector('[role=status]').textContent, /Si la solicitud reúne los requisitos/);
+    assert.match(document.querySelector('[role=status]').textContent, /Revisa tu correo electrónico y confirma la suscripción/);
+    assert.match(document.querySelector('[role=status]').textContent, /Para cambiar tus preferencias, cancela la suscripción y crea otra/);
+    assert.equal(document.querySelector('[role=status] .subscription-confirmation__primary').textContent, 'Revisa tu correo electrónico y confirma la suscripción para activar la alerta.');
+    assert.equal(document.querySelector('[role=status] .subscription-confirmation__secondary').textContent, 'Para cambiar tus preferencias, cancela la suscripción y crea otra.');
+    assert.equal(document.querySelector('.subscription-page > p'), null);
     assert.equal(document.querySelector('form'), null);
 });
 
@@ -121,7 +125,7 @@ test('a failed submission shows a generic error and allows retry', async () => {
     postStatus = 202;
     await submit();
     assert.equal(posts().length, 2);
-    assert.match(document.querySelector('[role=status]').textContent, /Si la solicitud reúne los requisitos/);
+    assert.match(document.querySelector('[role=status]').textContent, /Revisa tu correo electrónico y confirma la suscripción/);
 });
 
 test('province lookup failure blocks provincial requests but permits national subscriptions', async () => {

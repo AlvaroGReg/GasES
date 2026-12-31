@@ -7,7 +7,7 @@ const es = {
   email: 'Correo electrónico', national: 'Media nacional', provincial: 'Media provincial', province: 'Provincia',
   eligible: 'Solo se ofrecen provincias con datos de origen de menos de 30 días.', loading: 'Cargando provincias…', loadError: 'No se pudieron cargar las provincias. Puedes continuar con la media nacional.', empty: 'No hay provincias disponibles actualmente.', choose: 'Selecciona una provincia',
   observations: 'observaciones', mode: 'Tipo de aviso', threshold: 'Umbral de precio', periodic: 'Actualización periódica', target: 'Precio objetivo (€/litro)', frequency: 'Frecuencia', daily: 'Diaria', weekly: 'Semanal',
-  submit: 'Solicitar suscripción', sending: 'Enviando…', success: 'Si la solicitud reúne los requisitos, recibirás más instrucciones. La suscripción requiere confirmación por correo.', error: 'No se pudo procesar la solicitud. Comprueba los datos e inténtalo de nuevo más tarde.',
+  submit: 'Solicitar suscripción', sending: 'Enviando…', successEmail: 'Revisa tu correo electrónico y confirma la suscripción para activar la alerta.', successPreferences: 'Para cambiar tus preferencias, cancela la suscripción y crea otra.', error: 'No se pudo procesar la solicitud. Comprueba los datos e inténtalo de nuevo más tarde.',
   invalid: 'Revisa el correo, selecciona al menos una referencia y completa sus opciones. El umbral debe ser positivo y tener hasta cuatro decimales.', date: 'Fecha de origen',
 };
 type Messages = { [K in keyof typeof es]: string };
@@ -20,7 +20,7 @@ export const subscriptionMessages: Record<Locale, Messages> = {
     email: 'Correo electrónico', national: 'Media nacional', provincial: 'Media provincial', province: 'Provincia',
     eligible: 'Só se ofrecen provincias con datos de orixe de menos de 30 días.', loading: 'Cargando provincias…', loadError: 'Non se puideron cargar as provincias. Podes continuar coa media nacional.', empty: 'Non hai provincias dispoñibles actualmente.', choose: 'Selecciona unha provincia',
     observations: 'observacións', mode: 'Tipo de aviso', threshold: 'Limiar de prezo', periodic: 'Actualización periódica', target: 'Prezo obxectivo (€/litro)', frequency: 'Frecuencia', daily: 'Diaria', weekly: 'Semanal',
-    submit: 'Solicitar subscrición', sending: 'Enviando…', success: 'Se a solicitude cumpre os requisitos, recibirás máis instrucións. A subscrición require confirmación por correo.', error: 'Non se puido procesar a solicitude. Revisa os datos e inténtao máis tarde.',
+    submit: 'Solicitar subscrición', sending: 'Enviando…', successEmail: 'Revisa o teu correo electrónico e confirma a subscrición para activar a alerta.', successPreferences: 'Para cambiar as preferencias, cancela a subscrición e crea outra.', error: 'Non se puido procesar a solicitude. Revisa os datos e inténtao máis tarde.',
     invalid: 'Revisa o correo, selecciona polo menos unha referencia e completa as opcións. O limiar debe ser positivo e ter ata catro decimais.', date: 'Data de orixe',
   },
   ca: {
@@ -30,7 +30,7 @@ export const subscriptionMessages: Record<Locale, Messages> = {
     email: 'Correu electrònic', national: 'Mitjana nacional', provincial: 'Mitjana provincial', province: 'Província',
     eligible: 'Només s’ofereixen províncies amb dades d’origen de menys de 30 dies.', loading: 'Carregant províncies…', loadError: 'No s’han pogut carregar les províncies. Pots continuar amb la mitjana nacional.', empty: 'Actualment no hi ha províncies disponibles.', choose: 'Selecciona una província',
     observations: 'observacions', mode: 'Tipus d’avís', threshold: 'Llindar de preu', periodic: 'Actualització periòdica', target: 'Preu objectiu (€/litre)', frequency: 'Freqüència', daily: 'Diària', weekly: 'Setmanal',
-    submit: 'Sol·licitar subscripció', sending: 'Enviant…', success: 'Si la sol·licitud compleix els requisits, rebràs més instruccions. La subscripció requereix confirmació per correu.', error: 'No s’ha pogut processar la sol·licitud. Revisa les dades i torna-ho a provar més tard.',
+    submit: 'Sol·licitar subscripció', sending: 'Enviant…', successEmail: 'Revisa el correu electrònic i confirma la subscripció per activar l’alerta.', successPreferences: 'Per canviar les preferències, cancel·la la subscripció i crea’n una altra.', error: 'No s’ha pogut processar la sol·licitud. Revisa les dades i torna-ho a provar més tard.',
     invalid: 'Revisa el correu, selecciona almenys una referència i completa les opcions. El llindar ha de ser positiu i tenir fins a quatre decimals.', date: 'Data d’origen',
   },
   eu: {
@@ -40,7 +40,7 @@ export const subscriptionMessages: Record<Locale, Messages> = {
     email: 'Posta elektronikoa', national: 'Estatuko batezbestekoa', provincial: 'Probintziako batezbestekoa', province: 'Probintzia',
     eligible: 'Jatorrizko datuak duela 30 egun baino gutxiagokoak dituzten probintziak bakarrik eskaintzen dira.', loading: 'Probintziak kargatzen…', loadError: 'Ezin izan dira probintziak kargatu. Estatuko batezbestekoarekin jarrai dezakezu.', empty: 'Ez dago probintziarik erabilgarri une honetan.', choose: 'Aukeratu probintzia',
     observations: 'behaketa', mode: 'Abisu mota', threshold: 'Prezio-atalasea', periodic: 'Aldizkako eguneratzea', target: 'Helburuko prezioa (€/litro)', frequency: 'Maiztasuna', daily: 'Egunero', weekly: 'Astero',
-    submit: 'Eskatu harpidetza', sending: 'Bidaltzen…', success: 'Eskaerak baldintzak betetzen baditu, jarraibide gehiago jasoko dituzu. Harpidetza posta elektronikoz berretsi behar da.', error: 'Ezin izan da eskaera prozesatu. Egiaztatu datuak eta saiatu berriro geroago.',
+    submit: 'Eskatu harpidetza', sending: 'Bidaltzen…', successEmail: 'Egiaztatu posta elektronikoa eta berretsi harpidetza alerta aktibatzeko.', successPreferences: 'Hobespenak aldatzeko, bertan behera utzi harpidetza eta sortu beste bat.', error: 'Ezin izan da eskaera prozesatu. Egiaztatu datuak eta saiatu berriro geroago.',
     invalid: 'Egiaztatu posta, aukeratu gutxienez erreferentzia bat eta osatu aukerak. Atalaseak positiboa izan behar du eta gehienez lau hamartar izan.', date: 'Jatorrizko data',
   },
 };
