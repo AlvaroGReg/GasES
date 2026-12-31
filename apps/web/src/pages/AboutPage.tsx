@@ -21,7 +21,7 @@ export function AboutPage() {
             <div className="about-repository">
                 <img className="portfolio-mark" src="logos/logo_pato-v2.png" alt="" />
                 <div><span className="detail-kicker">{t('about.portfolio')}</span><h2>{t('about.portfolioTitle')}</h2><p>{t('about.portfolioDescription')}</p></div>
-                <a className="repository-link" href="https://alvarogreg.github.io/WebPortfolio/" target="_blank" rel="noreferrer">{t('about.visitPortfolio')} <span>↗</span></a>
+                <a className="repository-link" href="https://www.agreg.es/" target="_blank" rel="noreferrer">{t('about.visitPortfolio')} <span>↗</span></a>
             </div>
         </article>
     );
