@@ -21,6 +21,18 @@ addresses, tokens, or token-bearing links at the proxy, API, or analytics layer.
 All subscription routes require HTTPS (except local development) and return
 `Cache-Control: no-store`, including malformed requests.
 
+Website cancellation-link requests are independently **disabled by default**.
+`SUBSCRIPTION_CANCELLATION_REQUEST_ENABLED=true` constructs the Resend adapter
+for `POST /subscriptions/cancellation-request`; it requires the same
+`RESEND_API_KEY`, `RESEND_FROM`, and `WEB_ORIGIN` settings as confirmation mail.
+Keep this flag unset until delivery and database-backed concurrency checks are
+verified. Requests use the existing explicit cancellation page and add a new
+hashed cancellation token without invalidating older links. They use the same
+normalized-email advisory lock and unresolved-attempt barrier as other mail.
+Opening the emailed link does not cancel; the user must explicitly confirm.
+Unknown/inactive addresses and email-limited requests receive the same generic
+202 response as eligible requests, and cancellation sends no follow-up message.
+
 Price notifications are also **disabled by default**. Setting
 `SUBSCRIPTION_PRICE_NOTIFICATIONS_ENABLED=true` binds the grouped scheduler to
 the same Resend HTTPS adapter. Leave it disabled until the checks below are
@@ -30,6 +42,9 @@ The fixed one-hour windows default to 10 creation requests per IP, 3 per
 normalized email, and 20 per IP independently for confirmation and
 cancellation. Positive integer overrides are `SUBSCRIPTION_RATE_LIMIT_CREATION_IP`,
 `SUBSCRIPTION_RATE_LIMIT_CREATION_EMAIL`, and `SUBSCRIPTION_RATE_LIMIT_ENDPOINT_IP`.
+Cancellation-link requests separately default to 10 per IP and 3 per normalized
+email per hour; overrides are `SUBSCRIPTION_RATE_LIMIT_CANCELLATION_REQUEST_IP`
+and `SUBSCRIPTION_RATE_LIMIT_CANCELLATION_REQUEST_EMAIL`.
 PostgreSQL stores atomic shared counters and UTC daily aggregate throttling
 counts in `subscription_rate_limit_totals`, without addresses or request data.
 Unavailable rate-limit storage causes a 503 rather than bypassing limits.

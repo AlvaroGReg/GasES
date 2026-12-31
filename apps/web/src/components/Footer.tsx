@@ -22,6 +22,7 @@ export function Footer({ navigate }: FooterProps) {
                     <a href="#/inicio" onClick={() => navigate('inicio')}>{t('navigation.home')}</a>
                     <a href="#/informacion" onClick={() => navigate('informacion')}>{t('navigation.information')}</a>
                     <a href="#/sobre" onClick={() => navigate('sobre')}>{t('navigation.about')}</a>
+                    <a href="#/solicitar-baja" onClick={() => navigate('solicitar-baja')}>{t('cancellationRequest.link')}</a>
                 </div>
                 <div>
                     <strong>{t('footer.publicSource')}</strong>

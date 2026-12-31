@@ -20,8 +20,12 @@ test('Railway uses only a single valid X-Real-IP and HTTPS assertion', () => {
 });
 
 test('rate limit defaults and overrides are validated', () => {
-  assert.deepEqual(readRateLimitConfig({}), { creationIp: 10, creationEmail: 3, endpointIp: 20 });
+  assert.deepEqual(readRateLimitConfig({}), {
+    creationIp: 10, creationEmail: 3, endpointIp: 20,
+    cancellationRequestIp: 10, cancellationRequestEmail: 3,
+  });
   assert.equal(readRateLimitConfig({ SUBSCRIPTION_RATE_LIMIT_CREATION_EMAIL: '7' }).creationEmail, 7);
+  assert.equal(readRateLimitConfig({ SUBSCRIPTION_RATE_LIMIT_CANCELLATION_REQUEST_IP: '8' }).cancellationRequestIp, 8);
   for (const value of ['0', '-1', '1.5', '', '9007199254740992']) {
     assert.throws(() => readRateLimitConfig({ SUBSCRIPTION_RATE_LIMIT_ENDPOINT_IP: value }));
   }

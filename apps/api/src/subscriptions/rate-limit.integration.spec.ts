@@ -5,6 +5,8 @@ import { Pool } from 'pg';
 import {
   checkCreationLimit,
   checkEndpointLimit,
+  checkCancellationRequestLimit,
+  cancellationRequestRateLimitSchema,
   creationRateLimitSchema,
   endpointRateLimitSchema,
 } from './rate-limit';
@@ -62,6 +64,36 @@ test('creation limits are shared, atomic, private, and expire', {
     `);
     assert.deepEqual(await checkCreationLimit(pool, 'shared-ip', 'test@example.com'), { kind: 'allowed' });
   } finally {
+    await pool.end();
+    await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+    await admin.end();
+  }
+});
+
+test('cancellation-request limits are shared and distinguish silent email suppression from IP rejection', {
+  skip: !process.env.TEST_DATABASE_URL,
+}, async () => {
+  const admin = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const schema = `cancel_request_limit_${randomUUID().replace(/-/g, '')}`;
+  await admin.query(`CREATE SCHEMA ${schema}`);
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL, options: `-c search_path=${schema}`, max: 20 });
+  const otherPool = new Pool({ connectionString: process.env.TEST_DATABASE_URL, options: `-c search_path=${schema}` });
+  try {
+    await pool.query(cancellationRequestRateLimitSchema);
+    await pool.query(endpointRateLimitSchema);
+    const perEmail = await Promise.all(Array.from({ length: 8 }, (_, i) =>
+      checkCancellationRequestLimit(i % 2 ? pool : otherPool, `email-ip-${i}`, ' User@Example.com ')));
+    assert.equal(perEmail.filter((r) => r.kind === 'allowed').length, 3);
+    assert.equal(perEmail.filter((r) => r.kind === 'email-limited').length, 5);
+    const perIp = await Promise.all(Array.from({ length: 20 }, (_, i) =>
+      checkCancellationRequestLimit(i % 2 ? pool : otherPool, 'shared-cancel-ip', `user${i}@example.com`)));
+    assert.equal(perIp.filter((r) => r.kind === 'allowed').length, 10);
+    assert.equal(perIp.filter((r) => r.kind === 'ip-limited').length, 10);
+    const rows = await pool.query<{ key_hash: string }>('SELECT key_hash FROM subscription_cancellation_request_rate_limits');
+    assert.ok(rows.rows.every(({ key_hash }) => /^[0-9a-f]{64}$/.test(key_hash)));
+    assert.ok(!JSON.stringify(rows.rows).includes('example.com'));
+  } finally {
+    await otherPool.end();
     await pool.end();
     await admin.query(`DROP SCHEMA ${schema} CASCADE`);
     await admin.end();
