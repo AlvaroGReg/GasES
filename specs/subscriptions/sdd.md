@@ -50,6 +50,14 @@ Do not apply the former global seven-day cooldown: send qualifying threshold ale
 - Periodic updates do not transform an old reference into new data and do not turn a backfill into a threshold trigger.
 - Send due updates even if ingestion fails, is missed, or has not completed by the summary run, using the latest available reference. The summary run does not wait indefinitely for ingestion; a later successful ingestion may independently trigger a threshold alert.
 - Persist due periods and coordinate concurrent schedulers. If the backend is unavailable at a scheduled run, on recovery send at most one catch-up update per selected scope, using the latest reference; skip additional missed periods rather than replaying a backlog. Keep the original cadence anchor rather than shifting the schedule after a delay. Group scopes due together where possible. Never automatically retry an attempt whose provider acceptance is uncertain, including during catch-up; record and investigate it before further sends to that address.
+
+An authenticated operator can request an independent price email for one active,
+confirmed subscription by ID in any environment. Include all selected references
+in one ordinary grouped message, including threshold reasons even when the current
+price does not meet the threshold. This does not claim an ingestion event or a
+scheduled period and does not change cadence; a coincident scheduled email is
+still sent. Apply the same delivery switch, cancellation coordination, durable
+attempt recording and unresolved-attempt blocking as normal price emails.
 - The worker remains responsible for ingestion only. The backend owns the independent summary scheduler and sending.
 
 ## Email provider outcomes and retries

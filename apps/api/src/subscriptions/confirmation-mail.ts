@@ -62,6 +62,10 @@ export async function migrateConfirmationAttempts(pool: Pool): Promise<void> {
     CHECK (kind IN ('confirmation', 'price', 'cancellation-request'))`);
   await client.query(`CREATE INDEX IF NOT EXISTS subscription_mail_attempts_blocking_email_idx
     ON subscription_mail_attempts (email) WHERE outcome IN ('reserved', 'uncertain')`);
+  await client.query(`CREATE TABLE IF NOT EXISTS subscription_manual_attempt_details (
+    attempt_id UUID PRIMARY KEY REFERENCES subscription_mail_attempts(id) ON DELETE CASCADE,
+    configuration_id BIGINT NOT NULL REFERENCES subscription_configurations(id)
+  )`);
   await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);

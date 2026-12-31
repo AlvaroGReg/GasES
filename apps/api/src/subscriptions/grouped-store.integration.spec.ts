@@ -41,6 +41,16 @@ test('grouped claims commit before send, serialize and remain handled after reje
       ($3, '2026-01-06T10:00:00Z')`, ids);
     const periods = [{ scope: 'provincial' as const, frequency: 'daily' as const, period: '2026-01-09' }];
     const store = new PostgresGroupedStore(pool);
+    const manual = await store.reserveAndSend(config, [], [], now, async reservation => {
+      assert.equal(reservation.preferences.national?.mode, 'threshold');
+      assert.equal(reservation.preferences.provincial?.mode, 'periodic');
+      assert.deepEqual(reservation.scopes, []);
+      assert.equal((await pool!.query('SELECT 1 FROM subscription_manual_attempt_details')).rowCount, 1);
+      assert.equal((await pool!.query('SELECT 1 FROM subscription_periodic_periods')).rowCount, 0);
+      assert.equal((await pool!.query('SELECT 1 FROM alert_dispatch_reservations')).rowCount, 0);
+      return 'accepted';
+    }, true);
+    assert.deepEqual(manual, { status: 'attempted', outcome: 'accepted', snapshotIds: [], scopes: [] });
     let release!: () => void;
     let entered!: () => void;
     const waiting = new Promise<void>(resolve => { release = resolve; });
@@ -64,7 +74,7 @@ test('grouped claims commit before send, serialize and remain handled after reje
     assert.deepEqual(await first, { status: 'attempted', outcome: 'rejected', snapshotIds: ids.slice(0, 2), scopes: ['provincial'] });
     assert.deepEqual(await concurrent, { status: 'skipped', reason: 'not-due' });
     const attempts = await pool.query('SELECT outcome FROM subscription_mail_attempts');
-    assert.deepEqual(attempts.rows, [{ outcome: 'rejected' }]);
+    assert.deepEqual(attempts.rows.map(row => row.outcome).sort(), ['accepted', 'rejected']);
     assert.equal((await pool.query('SELECT 1 FROM subscription_periodic_attempt_details')).rowCount, 1);
     assert.equal((await pool.query('SELECT 1 FROM subscription_threshold_attempt_details')).rowCount, 2);
     await pool.query("UPDATE alert_dispatch_events SET status = 'pending', created_at = '2026-01-09T11:00:00Z' WHERE snapshot_id = $1", [ids[2]]);
@@ -72,6 +82,13 @@ test('grouped claims commit before send, serialize and remain handled after reje
     assert.deepEqual(uncertain, { status: 'attempted', outcome: 'uncertain', snapshotIds: [ids[2]], scopes: [] });
     assert.deepEqual(await store.reserveAndSend(config, [], [], now, async () => 'accepted'),
       { status: 'skipped', reason: 'blocked' });
+    assert.deepEqual(await store.reserveAndSend(config, [], [], now, async () => 'accepted', true),
+      { status: 'skipped', reason: 'blocked' });
+    await pool.query("UPDATE subscription_mail_attempts SET outcome = 'rejected', resolved_at = now() WHERE outcome = 'uncertain'");
+    await pool.query("UPDATE subscription_configurations SET status = 'inactive' WHERE id = $1", [config.id]);
+    assert.deepEqual(await store.reserveAndSend(config, [], [], now, async () => {
+      assert.fail('cancelled subscription must not receive mail');
+    }, true), { status: 'skipped', reason: 'inactive' });
   } finally {
     await pool?.end();
     await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
